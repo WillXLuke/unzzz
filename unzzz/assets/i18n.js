@@ -792,6 +792,14 @@
     "Tap each lit light to turn it off.": ["点一下亮着的灯把它关掉。", "点灯しているライトをタップして消してください。", "Touchez chaque lumière allumée pour l'éteindre.", "Tippe auf jedes leuchtende Licht, um es auszuschalten."],
     "Copy alarm": ["复制闹钟", "アラームをコピー", "Copier l'alarme", "Alarm kopieren"],
     "Alarm copied": ["闹钟已复制", "アラームをコピーしました", "Alarme copiée", "Alarm kopiert"],
+    "New challenge": ["重新获取挑战", "新しいチャレンジを取得", "Nouveau défi", "Neue Herausforderung"],
+    "Use your one re-roll?": ["使用唯一一次重新获取机会？", "1 回限りの再抽選を使いますか？", "Utiliser votre unique nouvelle tentative ?", "Einmalige Neuauslosung verwenden?"],
+    "You can only re-roll once per alarm. Your challenge progress will stay the same. Get a new random challenge?": ["每个闹钟只能重新获取一次挑战。你的挑战进度将保持不变。要随机换一个新挑战吗？", "このアラームで再抽選できるのは 1 回だけです。チャレンジの進捗はそのまま維持されます。新しいランダムチャレンジを取得しますか？", "Vous ne pouvez relancer qu'une seule fois par alarme. Votre progression reste inchangée. Obtenir un nouveau défi aléatoire ?", "Du kannst pro Alarm nur einmal neu auslosen. Dein Fortschritt bleibt erhalten. Eine neue zufällige Herausforderung holen?"],
+    "Get new challenge": ["重新获取挑战", "新しいチャレンジを取得", "Obtenir un nouveau défi", "Neue Herausforderung holen"],
+    "You have already used your one re-roll for this alarm": ["此闹钟已经使用过唯一一次重新获取机会。", "このアラームでは再抽選をすでに使用しました。", "Vous avez déjà utilisé votre unique nouvelle tentative pour cette alarme.", "Du hast deine einmalige Neuauslosung für diesen Alarm bereits verwendet."],
+    "Re-roll is only available for random challenge alarms": ["只有随机顺序的挑战闹钟才能重新获取挑战。", "再抽選はランダム順のチャレンジアラームでのみ利用できます。", "La nouvelle tentative n'est disponible que pour les alarmes à défis aléatoires.", "Neu auslosen ist nur bei zufälligen Herausforderungsalarmen verfügbar."],
+    "Could not get a new challenge. Try again.": ["无法获取新挑战，请重试。", "新しいチャレンジを取得できませんでした。もう一度お試しください。", "Impossible d'obtenir un nouveau défi. Réessayez.", "Neue Herausforderung konnte nicht geladen werden. Versuche es erneut."],
+    "Network error — could not get a new challenge. Try again.": ["网络错误 — 无法获取新挑战，请重试。", "ネットワークエラー — 新しいチャレンジを取得できませんでした。もう一度お試しください。", "Erreur réseau — impossible d'obtenir un nouveau défi. Réessayez.", "Netzwerkfehler — neue Herausforderung konnte nicht geladen werden. Versuche es erneut."],
   };
 
   // English templates use positional placeholders so `fill()` can format them

@@ -2426,3 +2426,102 @@ class ChoiceCountAndFallbackTests(ApiBase):
         self.assertTrue(partial["partial"])
         self.assertEqual(partial["correct_answer"], "Conversation")
         self.assertTrue(partial["all_done"])
+
+class ChallengeRerollTests(ApiBase):
+    @staticmethod
+    def _raw_answer(challenge: dict):
+        ctype = challenge["challenge_type"]
+        answer = challenge["answer"]
+        if ctype in ("math", "dice"):
+            return str(answer)
+        if ctype in ("text", "choice", "color"):
+            return answer
+        if ctype == "hold":
+            return "held"
+        return answer
+
+    def test_reroll_random_pool_once_per_user_and_alarm(self) -> None:
+        self.fx.setup_admin()
+        ada = self.fx.add_user("Ada")
+        bob = self.fx.add_user("Bob")
+        alarm = self.fx.create_alarm(
+            label="Random reroll", mode="challenge",
+            participants=[ada["id"], bob["id"]],
+            challenge_type="math", challenge_count=2,
+            challenge_plan=[
+                {"type": "math"}, {"type": "color"}, {"type": "hold"},
+            ],
+            challenge_order="random",
+            challenge_random_min=2, challenge_random_max=2,
+            slug="reroll-alarm",
+        )
+        event = self.fx.ring(alarm["id"])
+        ada_token = event["challenges"][0]["token"]
+        bob_token = event["challenges"][1]["token"]
+        _status, state, _ = self.fx.client.request("GET", f"/api/s/{ada_token}")
+        self.assertTrue(state["challenge"]["reroll_available"])
+        self.assertFalse(state["challenge"]["reroll_used"])
+        self.assertEqual(state["challenge"]["challenge_order"], "random")
+
+        # Make progress (one of two challenge steps) before re-rolling.
+        stored = self.fx.store.get_challenge_by_token(ada_token)
+        first = self.fx.answer(ada_token, self._raw_answer(stored))
+        self.assertEqual(first["status"], "correct")
+        self.assertEqual(first["answer"]["solved"], 1)
+        before = self.fx.store.get_challenge_by_token(ada_token)
+        status, data, _ = self.fx.client.request(
+            "POST", f"/api/s/{ada_token}/reroll", {}
+        )
+        self.assertEqual(status, 200, data)
+        rerolled = data["challenge"]
+        self.assertEqual(rerolled["solved"], 1)
+        self.assertEqual(rerolled["required"], 2)
+        self.assertFalse(rerolled["reroll_available"])
+        self.assertTrue(rerolled["reroll_used"])
+        self.assertNotEqual(rerolled["challenge_type"], before["challenge_type"])
+        self.assertNotEqual(rerolled["question"], before["question"])
+        status, data, _ = self.fx.client.request(
+            "POST", f"/api/s/{ada_token}/reroll", {}
+        )
+        self.assertEqual(status, 409, data)
+        self.assertIn("already used", data["error"])
+
+        # The other participant still has their own one-time re-roll.
+        _status, bob_state, _ = self.fx.client.request("GET", f"/api/s/{bob_token}")
+        self.assertTrue(bob_state["challenge"]["reroll_available"])
+        status, data, _ = self.fx.client.request(
+            "POST", f"/api/s/{bob_token}/reroll", {}
+        )
+        self.assertEqual(status, 200, data)
+        self.assertFalse(data["challenge"]["reroll_available"])
+
+        # The used flag persists for this user + alarm on the next ring.
+        self.fx.client.request(
+            "POST", f"/api/events/{event['id']}/stop", {"force": True}
+        )
+        second_event = self.fx.ring(alarm["id"])
+        for challenge in second_event["challenges"]:
+            _status, state, _ = self.fx.client.request(
+                "GET", f"/api/s/{challenge['token']}"
+            )
+            self.assertFalse(state["challenge"]["reroll_available"])
+            self.assertTrue(state["challenge"]["reroll_used"])
+
+    def test_reroll_rejected_for_fixed_order(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[user["id"]],
+            challenge_type="math", challenge_count=1,
+            challenge_plan=[{"type": "math"}],
+            challenge_order="fixed", slug="reroll-fixed",
+        )
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        _status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        self.assertFalse(state["challenge"]["reroll_available"])
+        status, data, _ = self.fx.client.request(
+            "POST", f"/api/s/{token}/reroll", {}
+        )
+        self.assertEqual(status, 400, data)
+        self.assertIn("random", data["error"])

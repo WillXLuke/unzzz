@@ -1181,6 +1181,85 @@ class Engine:
             response["correct_answer"] = correct_answer
         return response
 
+    def reroll(self, token: str) -> dict:
+        with self.lock:
+            challenge = self.store.get_challenge_by_token(token)
+            if not challenge:
+                raise EngineError("This link is not valid", 404)
+            event = self.store.get_event(challenge["event_id"])
+            if not event:
+                raise EngineError("This alarm no longer exists", 404)
+            if self.link_expired(event):
+                raise EngineError("This challenge link has expired", 410)
+            if challenge["answered_at"]:
+                raise EngineError("This challenge has already been answered", 409)
+            if event["state"] != "ringing":
+                raise EngineError("This alarm is not ringing right now", 409)
+            if event.get("challenge_order") != "random":
+                raise EngineError(
+                    "Re-roll is only available for random challenge alarms", 400
+                )
+            alarm_id = event.get("alarm_id")
+            user_id = challenge.get("user_id")
+            alarm = (
+                self.store.get_alarm(int(alarm_id))
+                if alarm_id is not None else None
+            )
+            if not alarm or user_id is None:
+                raise EngineError("Re-roll is not available for this challenge", 400)
+            try:
+                raw_pool = json.loads(alarm.get("challenge_plan") or "[]")
+            except (TypeError, ValueError):
+                raw_pool = []
+            pool = (
+                self._normalize_event_plan(raw_pool)
+                if isinstance(raw_pool, list) and raw_pool else []
+            )
+            if not pool:
+                pool = self._challenge_plan(event, challenge)
+            if not pool:
+                raise EngineError("This alarm has no random challenge pool", 400)
+            current_type = challenge.get("challenge_type", "math")
+            candidates = [
+                step for step in pool if step.get("type") != current_type
+            ] or pool
+            step = _rng.choice(candidates)
+            spec = self._spec_for_step(step, event.get("difficulty", "normal"))
+            if not self.store.consume_alarm_reroll(int(alarm_id), int(user_id)):
+                raise EngineError(
+                    "You have already used your one re-roll for this alarm", 409
+                )
+            new_plan = None
+            raw_plan = challenge.get("plan")
+            if raw_plan:
+                try:
+                    parsed_plan = json.loads(raw_plan)
+                except (TypeError, ValueError):
+                    parsed_plan = None
+                if isinstance(parsed_plan, list) and parsed_plan:
+                    index = max(
+                        0, min(len(parsed_plan) - 1, int(challenge.get("solved") or 0))
+                    )
+                    parsed_plan[index] = dict(step)
+                    new_plan = json.dumps(parsed_plan, separators=(",", ":"))
+            self.store.reroll_challenge(
+                challenge["id"],
+                spec["question"],
+                spec["answer"],
+                spec.get("answer_type", "math"),
+                spec.get("question_id"),
+                spec.get("challenge_type", "math"),
+                spec_payload(spec),
+                new_plan,
+            )
+            updated = self.store.get_challenge_by_token(token) or challenge
+            log.info(
+                "challenge re-rolled for %s on alarm %s (%s -> %s)",
+                updated["user_name"], alarm["label"],
+                current_type, updated.get("challenge_type"),
+            )
+            return self._answer_state(event, updated)
+
     def _challenge_plan(self, event: dict, challenge: dict) -> list[dict]:
         raw = challenge.get("plan")
         if raw:
@@ -1240,6 +1319,25 @@ class Engine:
 
     def _answer_state(self, event: dict, challenge: dict) -> dict:
         participants = self.store.list_challenges(event["id"])
+        alarm_id = event.get("alarm_id")
+        user_id = challenge.get("user_id")
+        reroll_used = False
+        if (
+            alarm_id is not None and user_id is not None
+            and event.get("challenge_order") == "random"
+        ):
+            reroll_used = self.store.alarm_reroll_used(
+                int(alarm_id), int(user_id)
+            )
+        reroll_available = bool(
+            event.get("challenge_order") == "random"
+            and event.get("state") == "ringing"
+            and not challenge["answered_at"]
+            and alarm_id is not None
+            and user_id is not None
+            and not reroll_used
+            and self.store.get_alarm(int(alarm_id)) is not None
+        )
         return {
             "event_id": event["id"],
             "alarm_label": event["alarm_label"],
@@ -1256,6 +1354,9 @@ class Engine:
             "answer_type": challenge.get("answer_type", "number"),
             "challenge_type": challenge.get("challenge_type", "math"),
             "challenge_plan": self._challenge_plan(event, challenge),
+            "challenge_order": event.get("challenge_order", "fixed"),
+            "reroll_used": reroll_used,
+            "reroll_available": reroll_available,
             "alarm_slug": (
                 self.store.get_alarm(int(event["alarm_id"]))["slug"]
                 if event.get("alarm_id") else None

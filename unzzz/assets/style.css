@@ -1664,3 +1664,40 @@ body.hold-active, body.hold-active * {
 @media (max-width: 620px) {
   .form-grid.order-grid { grid-template-columns: 1fr; }
 }
+
+/* Keep alarm card actions (QR, skip, ring, copy, edit) on one row. */
+.alarm-actions {
+  flex-wrap: nowrap;
+  gap: 4px;
+  row-gap: 0;
+}
+.alarm-actions .spacer { flex: 1 1 0; min-width: 0; }
+.alarm-actions .btn.tiny {
+  padding: 5px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.alarm-actions .switch { width: 36px; height: 21px; }
+.alarm-actions .switch span { width: 15px; height: 15px; }
+.alarm-actions .switch.on span { transform: translateX(15px); }
+@media (max-width: 360px) {
+  .alarm-actions { gap: 3px; }
+  .alarm-actions .btn.tiny { padding: 4px 5px; font-size: 10px; }
+}
+
+/* Challenge re-roll button and dialog. */
+.challenge-reroll {
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.challenge-tools { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.challenge-error {
+  color: var(--danger);
+  font-size: 12px;
+  padding: 0 4px;
+}
+.challenge-error[hidden] { display: none; }
+#reroll-dialog { width: min(430px, calc(100vw - 32px)); }
+#reroll-dialog .dialog-body p { margin: 0; color: var(--muted); line-height: 1.5; }

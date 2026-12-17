@@ -262,8 +262,8 @@ class PerformanceAndVersionTests(unittest.TestCase):
         ):
             self.assertIn(marker, js)
         from unzzz import __version__
-        self.assertEqual(__version__, "2.6.5")
-        self.assertIn('id="auth-version">2.6.5', html)
+        self.assertEqual(__version__, "2.6.6")
+        self.assertIn('id="auth-version">2.6.6', html)
 
 
 class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
@@ -322,6 +322,30 @@ class Release265RegressionTests(unittest.TestCase):
         )
         self.assertIn("body.intermediate", js)
         self.assertIn("epoch !== S.epoch", js)
+
+
+class Release266RegressionTests(unittest.TestCase):
+    def test_alarm_actions_reroll_and_slider_fixes(self) -> None:
+        html = (ASSETS / "index.html").read_text()
+        challenge_html = (ASSETS / "challenge.html").read_text()
+        css = (ASSETS / "style.css").read_text()
+        js = (ASSETS / "challenge.js").read_text()
+        i18n = (ASSETS / "i18n.js").read_text()
+        types = (ASSETS.parent / "challenge_types.py").read_text()
+        self.assertIn("flex-wrap: nowrap", css)
+        self.assertIn(".alarm-actions .btn.tiny", css)
+        self.assertIn('id="reroll-btn"', challenge_html)
+        self.assertIn('id="reroll-dialog"', challenge_html)
+        self.assertIn("challenge progress will stay the same", challenge_html)
+        self.assertIn("confirmReroll", js)
+        self.assertIn("reroll_available", js)
+        self.assertIn("/reroll", js)
+        for key in (
+            "New challenge", "Get new challenge", "Use your one re-roll?",
+            "重新获取挑战",
+        ):
+            self.assertIn(key, i18n)
+        self.assertIn("tolerance = {\"easy\": 48, \"normal\": 39, \"hard\": 39}", types)
 
 
 class AddAllAndDocsTests(unittest.TestCase):

@@ -567,6 +567,7 @@ class Handler(BaseHTTPRequestHandler):
         ("POST", re.compile(r"^/api/events/(?P<id>\d+)/snooze$"), "event_snooze"),
         ("GET", re.compile(r"^/api/s/(?P<token>[A-Za-z0-9_-]{10,80})$"), "challenge_state"),
         ("POST", re.compile(r"^/api/s/(?P<token>[A-Za-z0-9_-]{10,80})/answer$"), "challenge_answer"),
+        ("POST", re.compile(r"^/api/s/(?P<token>[A-Za-z0-9_-]{10,80})/reroll$"), "challenge_reroll"),
         ("GET", re.compile(r"^/(?P<slug>[A-Za-z0-9][A-Za-z0-9_-]{2,39})$"), "alarm_page"),
     ]
 
@@ -2053,3 +2054,8 @@ class Handler(BaseHTTPRequestHandler):
                     challenge["id"], challenge["user_name"],
                 )
         self._send_json({"ok": True, **result})
+
+    def challenge_reroll(self, match, body) -> None:
+        self._check_origin()
+        data = self.app.engine.reroll(match.group("token"))
+        self._send_json({"ok": True, "challenge": data})

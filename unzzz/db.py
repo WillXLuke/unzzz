@@ -174,6 +174,13 @@ CREATE TABLE IF NOT EXISTS event_ip_passes (
     PRIMARY KEY (event_id, ip)
 );
 
+CREATE TABLE IF NOT EXISTS alarm_rerolls (
+    alarm_id INTEGER NOT NULL REFERENCES alarms(id) ON DELETE CASCADE,
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    used_at  REAL NOT NULL,
+    PRIMARY KEY (alarm_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS retired_links (
     slug       TEXT PRIMARY KEY,
     label      TEXT NOT NULL,
@@ -390,7 +397,7 @@ class Store:
                     "UPDATE alarms SET slug=? WHERE id=?", (candidate, alarm_id)
                 )
 
-        self.conn.execute("PRAGMA user_version=8")
+        self.conn.execute("PRAGMA user_version=9")
         self.conn.commit()
 
     def close(self) -> None:
@@ -904,6 +911,46 @@ class Store:
         return self._all(
             "SELECT * FROM service_logs ORDER BY ts DESC, id DESC LIMIT ?",
             (max(1, min(1000, int(limit))),),
+        )
+
+    def alarm_reroll_used(self, alarm_id: int, user_id: int) -> bool:
+        row = self._one(
+            "SELECT 1 AS used FROM alarm_rerolls WHERE alarm_id = ? AND user_id = ?",
+            (int(alarm_id), int(user_id)),
+        )
+        return row is not None
+
+    def consume_alarm_reroll(self, alarm_id: int, user_id: int) -> bool:
+        try:
+            with self.tx() as c:
+                c.execute(
+                    "INSERT INTO alarm_rerolls(alarm_id, user_id, used_at) "
+                    "VALUES(?,?,?)",
+                    (int(alarm_id), int(user_id), time.time()),
+                )
+        except sqlite3.IntegrityError:
+            return False
+        return True
+
+    def reroll_challenge(
+        self,
+        challenge_id: int,
+        question: str,
+        answer: str,
+        answer_type: str,
+        question_id: int | None,
+        challenge_type: str,
+        payload: str | None = None,
+        plan: str | None = None,
+    ) -> None:
+        self._exec(
+            "UPDATE challenges SET question=?, answer=?, answer_type=?, "
+            "question_id=?, challenge_type=?, payload=?, "
+            "plan=COALESCE(?, plan) WHERE id=?",
+            (
+                question, answer, answer_type, question_id,
+                challenge_type, payload, plan, challenge_id,
+            ),
         )
 
     def record_ip_pass(

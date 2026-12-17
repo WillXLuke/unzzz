@@ -193,7 +193,7 @@
     $("#screen-auth").hidden = false;
     $("#login-form").hidden = mode !== "login";
     $("#setup-form").hidden = mode !== "setup";
-    $("#auth-version").textContent = "2.6.5";
+    $("#auth-version").textContent = "2.6.6";
     $("#login-error").textContent = "";
     $("#setup-error").textContent = "";
     setTimeout(() => {

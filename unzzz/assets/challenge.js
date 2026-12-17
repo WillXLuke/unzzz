@@ -8,7 +8,7 @@
   const S = {
     data: null, offset: 0, timer: null, submitting: false,
     revealUntil: 0, noticeDismissed: "", noticeTimer: null,
-    noticeKey: "", noticeDeadline: 0, epoch: 0,
+    noticeKey: "", noticeDeadline: 0, epoch: 0, rerollErrorTimer: null,
     gameTimers: [], gameTimeouts: [], gameFrames: new Set(),
     selection: { choice: null, color: null, cells: new Set() },
   };
@@ -489,6 +489,15 @@
   function render() {
     const data = S.data;
     if (!data) return;
+    const rerollBtn = $("#reroll-btn");
+    if (rerollBtn) rerollBtn.hidden = !data.reroll_available;
+    if (data.reroll_available) {
+      const rerollError = $("#reroll-error");
+      if (rerollError) {
+        rerollError.hidden = true;
+        rerollError.textContent = "";
+      }
+    }
     stopChallengeTimers();
     const activeNoticeKey = (
       data.state === "ringing" && !data.answered && data.payload?.notice
@@ -2122,6 +2131,83 @@
     }
   });
 
+  function showRerollError(message) {
+    const el = $("#reroll-error");
+    if (!el) return;
+    el.textContent = window.UNZZZ_I18N?.t(message) || message;
+    el.hidden = false;
+    if (S.rerollErrorTimer) clearTimeout(S.rerollErrorTimer);
+    S.rerollErrorTimer = setTimeout(() => {
+      S.rerollErrorTimer = null;
+      el.hidden = true;
+      el.textContent = "";
+    }, 5000);
+  }
+
+  function openRerollDialog() {
+    if (!S.data?.reroll_available || S.submitting) return;
+    const dialog = $("#reroll-dialog");
+    if (!dialog) return;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }
+
+  async function confirmReroll() {
+    if (S.submitting || !S.data?.reroll_available) return;
+    const dialog = $("#reroll-dialog");
+    if (dialog?.open) dialog.close();
+    else dialog?.removeAttribute("open");
+    S.submitting = true;
+    S.epoch += 1;
+    const rerollBtn = $("#reroll-btn");
+    const confirmBtn = $("#reroll-confirm");
+    if (rerollBtn) rerollBtn.disabled = true;
+    if (confirmBtn) confirmBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/s/${encodeURIComponent(token)}/reroll`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-Unzzz-Csrf": "1",
+        },
+        body: "{}",
+      });
+      let body = null;
+      try { body = await res.json(); } catch (_err) { /* noop */ }
+      if (!res.ok || !body?.ok) {
+        showRerollError(body?.error || "Could not get a new challenge. Try again.");
+        if (res.status === 409) {
+          const refresh = await fetch(`/api/s/${encodeURIComponent(token)}`, {
+            headers: { Accept: "application/json" }, cache: "no-store",
+          }).catch(() => null);
+          const refreshed = refresh ? await refresh.json().catch(() => null) : null;
+          if (refreshed?.ok && refreshed.challenge) {
+            S.epoch += 1;
+            S.data = refreshed.challenge;
+            S.offset = refreshed.challenge.server_time - Date.now() / 1000;
+            render();
+          }
+        }
+        return;
+      }
+      S.epoch += 1;
+      const nextData = body.challenge;
+      S.data = nextData;
+      S.offset = nextData.server_time - Date.now() / 1000;
+      resetSelection();
+      render();
+      if (nextData.state === "ringing") startPolling();
+      else stopPolling();
+    } catch (_err) {
+      showRerollError("Network error — could not get a new challenge. Try again.");
+    } finally {
+      S.submitting = false;
+      if (rerollBtn) rerollBtn.disabled = false;
+      if (confirmBtn) confirmBtn.disabled = false;
+    }
+  }
+
   async function fetchState(initial = false) {
     const epoch = S.epoch;
     let res;
@@ -2458,6 +2544,9 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) fetchState(false);
   });
+
+  $("#reroll-btn")?.addEventListener("click", openRerollDialog);
+  $("#reroll-confirm")?.addEventListener("click", confirmReroll);
 
   setInterval(tick, 1000);
   tick();

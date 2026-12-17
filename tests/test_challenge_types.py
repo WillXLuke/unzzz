@@ -379,7 +379,7 @@ class MinigameChallengeTypeTests(unittest.TestCase):
         target = payload["target"]
         rgb = [target["r"], target["g"], target["b"]]
         tolerance = payload["tolerance"]
-        self.assertEqual(tolerance, 24)
+        self.assertGreaterEqual(tolerance, 39)
         self.assertTrue(all(0 <= value <= 255 for value in rgb))
         self.assertTrue(check_answer("sliders", spec["answer"], rgb))
         self.assertTrue(check_answer(

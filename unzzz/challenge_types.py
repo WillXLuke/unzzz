@@ -495,7 +495,8 @@ def _rhythm(difficulty: str) -> dict:
 
 def _sliders(difficulty: str) -> dict:
     target = [_rng.randint(20, 235) for _ in range(3)]
-    tolerance = {"easy": 32, "normal": 24, "hard": 18}.get(difficulty, 24)
+    # At least 15% of the 0-255 range (39/255 ≈ 15.3%) so near matches pass.
+    tolerance = {"easy": 48, "normal": 39, "hard": 39}.get(difficulty, 39)
     return {
         "challenge_type": "sliders",
         "answer_type": "list",

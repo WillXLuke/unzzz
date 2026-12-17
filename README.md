@@ -78,7 +78,10 @@ never repeats yesterday's theme.
   Use **+ Add challenge to pool** for one entry or **+ Add all available
   challenges** to fill the whole pool in one click. In random mode the fixed
   **Challenges per person** field is hidden; the random count range controls
-  how many challenges each person gets.
+  how many challenges each person gets. In random mode, a participant can use
+  **New challenge** in the top-right corner of the challenge page once per
+  alarm to get another random challenge from the pool while keeping their
+  current progress; the button confirms the one-time use before re-rolling.
 - **Random alarm music** — tick **Random music from selected tracks** to pick
   one track per ring from the chosen music pool.
 - **Adjustable challenge parameters** — target counts for 2048, Snake,
@@ -254,10 +257,10 @@ Download or build the package matching the machine:
 
 ```bash
 # 64-bit PC / server
-sudo apt install ./unzzz_2.6.5_amd64.deb
+sudo apt install ./unzzz_2.6.6_amd64.deb
 
 # 64-bit Raspberry Pi OS
-sudo apt install ./unzzz_2.6.5_arm64.deb
+sudo apt install ./unzzz_2.6.6_arm64.deb
 ```
 
 The package:
@@ -274,8 +277,8 @@ both architectures from a checkout with:
 
 ```bash
 ./packaging/build-deb.sh
-# dist/unzzz_2.6.5_amd64.deb
-# dist/unzzz_2.6.5_arm64.deb
+# dist/unzzz_2.6.6_amd64.deb
+# dist/unzzz_2.6.6_arm64.deb
 ```
 
 ## Raspberry Pi install
@@ -447,7 +450,7 @@ The built-in beep is always available as “Built-in beep”.
 | **Flappy tap** | tap through continuous pipe gaps | generated; **Gaps** 5–20 |
 | **Sort bars** | tap two bars to swap heights or shades | generated per person |
 | **Rhythm tap** | watch and repeat a beat within timing window | generated per person |
-| **Slider mix** | match an RGB target with three sliders | generated per person |
+| **Slider mix** | match an RGB target with three sliders (≥15% tolerance) | generated per person |
 
 Wrong choice answers highlight the correct option for 3 seconds; wrong text
 answers show the exact answer for 3 seconds before a fresh challenge is issued.

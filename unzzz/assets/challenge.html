@@ -22,9 +22,11 @@
         <option value="fr">Français</option>
         <option value="de">Deutsch</option>
       </select>
+      <button class="btn ghost challenge-reroll" id="reroll-btn" type="button" hidden><span aria-hidden="true">↻</span> <span>New challenge</span></button>
       <span class="challenge-clock" id="clock">--:--</span>
     </div>
   </header>
+  <p class="challenge-error" id="reroll-error" hidden></p>
 
   <section class="challenge-card" id="card" aria-live="polite">
     <p class="eyebrow" id="eyebrow">Wake-up challenge</p>
@@ -35,6 +37,20 @@
 
   <p class="challenge-note">Private one-time link · it only works while the alarm is ringing.</p>
 </main>
+
+<dialog id="reroll-dialog" class="dialog small">
+  <form method="dialog" class="dialog-form">
+    <div class="dialog-body">
+      <h2>Use your one re-roll?</h2>
+      <p class="muted">You can only re-roll once per alarm. Your challenge progress will stay the same. Get a new random challenge?</p>
+    </div>
+    <footer class="dialog-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" value="cancel" type="submit">Cancel</button>
+      <button class="btn primary" id="reroll-confirm" value="confirm" type="button">Get new challenge</button>
+    </footer>
+  </form>
+</dialog>
 
 <template id="spinner-template">
   <p class="muted small"><span class="spinner"></span> Loading…</p>
