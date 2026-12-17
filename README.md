@@ -104,8 +104,11 @@ never repeats yesterday's theme.
   choice/text challenge has no questions configured, the participant sees a
   3-second reminder and then receives a random available challenge. CSV imports become
   managed **question sets** with name/count/rename/delete controls instead of
-  dumping thousands of rows into the table; an example CET-4 vocabulary set
-  (~4000 words, 4 Chinese options each) lives at `examples/cet4-choice.csv`.
+  dumping thousands of rows into the table; complete example vocabulary sets
+  live at `examples/cet4-choice.csv` (4025 CET-4 words),
+  `examples/cet6-choice.csv` (5278 CET-6 words) and
+  `examples/ielts-choice.csv` (5040 IELTS words), each with four Chinese
+  options per word.
   Text answers ignore case and extra whitespace; choice answers must match an
   option.
 - **Skip the next ring** — every alarm card has **Skip next**. The next
@@ -358,10 +361,11 @@ the device. If `doctor` reports no player, install `alsa-utils` and restart.
 - **Challenges** — add/edit/delete individual text or multiple-choice
   questions; choice questions need 2–6 unique options plus the correct option.
   CSV imports become managed **question sets** (rename/delete, count shown)
-  instead of listing thousands of rows; `examples/cet4-choice.csv` contains
-  4000 CET-4 word questions. **Try a challenge** lets you set a parameter and
-  play any challenge privately; a text/choice preview with no configured
-  questions shows the same 3-second reminder before a random challenge.
+  instead of listing thousands of rows; complete CET-4 (4025), CET-6 (5278)
+  and IELTS (5040) word sets are available in `examples/`. **Try a challenge**
+  lets you set a parameter and play any challenge privately; a text/choice
+  preview with no configured questions shows the same 3-second reminder before
+  a random challenge.
 - **Music** — upload and preview tracks, then select one in an alarm or enable
   random music from a selected track pool. Each track has **Test on server**
   and **Stop** buttons. **Finish sounds** are uploaded and managed separately
@@ -503,8 +507,10 @@ How many days are in a week?,5,6,7,8,c
   are not listed row-by-row; the total question limit is 20,000 and CSV rows
   up to 10,000.
 - Sample: [choice-questions-example.csv](docs/choice-questions-example.csv).
-- Full example set: [examples/cet4-choice.csv](examples/cet4-choice.csv)
-  (4000 CET-4 words with four Chinese options each).
+- Complete example sets (four Chinese options per word):
+  - [examples/cet4-choice.csv](examples/cet4-choice.csv) — 4025 CET-4 words
+  - [examples/cet6-choice.csv](examples/cet6-choice.csv) — 5278 CET-6 words
+  - [examples/ielts-choice.csv](examples/ielts-choice.csv) — 5040 IELTS words
 
 ## CLI
 
