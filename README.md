@@ -1,5 +1,7 @@
 # unzzz
 
+[English](README.md) · [中文](README_zh.md)
+
 A small **server-side alarm clock** for Linux and Raspberry Pi. It rings from
 the server's speaker, has a web control panel, and can require selected people
 to open a shortlink and answer a question before the sound stops. Standard
@@ -18,23 +20,54 @@ More screens: [shared shortlink + QR](docs/shortlink.png) ·
 [choice](docs/choice.png) · [colour match](docs/color.png) ·
 [pattern paint](docs/pattern.png) · [language switch](docs/language.png).
 
+### Minigame challenges
+
+| Dino run | Flappy tap | 2048 |
+|---|---|---|
+| ![Dino run](docs/minigame-dino.png) | ![Flappy tap](docs/minigame-flappy.png) | ![2048](docs/minigame-2048.png) |
+| **Snake** | **Simon Says** | **Mini Sudoku** |
+| ![Snake](docs/minigame-snake.png) | ![Simon Says](docs/minigame-simon.png) | ![Mini Sudoku](docs/minigame-sudoku.png) |
+| **Sliders** | | |
+| ![Slider mix](docs/minigame-sliders.png) | | |
+
+### Themes
+
+<p>
+  <img src="docs/theme-green.png" alt="Green theme" width="19%">
+  <img src="docs/theme-red.png" alt="Red theme" width="19%">
+  <img src="docs/theme-yellow.png" alt="Yellow theme" width="19%">
+  <img src="docs/theme-blue.png" alt="Blue theme" width="19%">
+  <img src="docs/theme-violet.png" alt="Violet theme" width="19%">
+</p>
+
+Five colour themes — green, red, yellow, blue and violet — plus a **Random
+theme every day** option in Settings. The daily theme changes every day and
+never repeats yesterday's theme.
+
 ## Features
 
 - **Standard alarms** — label, 24-hour time, weekdays or a one-time date,
-  enable/pause, configurable snooze, stop from the panel **or their own
-  shortlink**. The link page has Stop and Snooze buttons.
+  enable/pause, configurable snooze, and a public shortlink for each alarm.
+  While ringing, open the link and **press and hold** the stop button to stop
+  it; the panel itself does not stop a ringing standard alarm (snooze remains
+  available there).
 - **Challenge alarms** — choose **1–6 users per alarm** (the Users list itself
   is not limited to six). Each selected user gets a private shortlink and a
   challenge. The alarm stops when **everyone selected** answers, or when a
   fixed number of correct answers is reached.
-- **Twenty-five challenge types** — generated maths, text answer, multiple choice,
-  colour match, pattern paint (3×3, 6×6 or 9×9), a
-  five-second button hold, an exact typing test, a five-try dice roll, 2048,
-  Snake (10 apples), Whac-A-Mole (10 hits), Dino run (15 jumps), plus memory
-  and focus games (Simon Says, tile flip pairs, Stroop colour test), logic
-  puzzles (Schulte number grid, Lights Out, 4×4 mini Sudoku, sliding puzzle),
-  arcade games (brick breaker, Flappy tap), tap-to-swap bar sorting, rhythm
-  tapping and an RGB slider mixer. All work with touch controls on phones.
+- **Twenty-four challenge types** — generated maths, text answer, multiple
+  choice (1–10 questions per step), colour match, pattern paint (3×3, 6×6 or
+  9×9), five-second button hold, typing test, five-try dice roll, 2048, Snake,
+  Whac-A-Mole, Dino run, plus memory/focus minigames (Simon Says, tile flip
+  pairs, Stroop colour test), logic puzzles (Schulte number grid, Lights Out
+  with at least 5 lit cells, 4×4 mini Sudoku, sliding puzzle), arcade games
+  (brick breaker, Flappy tap), tap-to-swap bar sorting, rhythm tapping and an
+  RGB slider mixer. Every minigame uses touch controls and works on phones.
+- **Smart fallbacks and text tolerance** — text answers pass at 80% similarity
+  (case/whitespace ignored); non-exact accepted or wrong answers show the exact
+  correct answer for 3 seconds. If a choice/text challenge has no questions
+  configured, the participant sees a 3-second reminder and is given a random
+  available challenge.
 - **Ordered challenge plans** — when a person has to pass more than one
   challenge, choose a different type for each step and reorder them with
   ↑ / ↓ arrows. Every selected person follows the same order.
@@ -42,16 +75,23 @@ More screens: [shared shortlink + QR](docs/shortlink.png) ·
   of challenge entries, and choose a min/max count. Each person is randomly
   assigned that many challenges from the pool (honouring each entry's target
   or size parameter), so different people can receive different sequences.
+  Use **+ Add challenge to pool** for one entry or **+ Add all available
+  challenges** to fill the whole pool in one click.
 - **Random alarm music** — tick **Random music from selected tracks** to pick
   one track per ring from the chosen music pool.
 - **Adjustable challenge parameters** — target counts for 2048, Snake,
-  Whac-A-Mole, Dino run, Brick breaker and Flappy tap, plus size/length/streak
-  settings for Pattern paint, Simon Says, Tile flip, Stroop test and Schulte
-  grid are set per step in the alarm editor. Pattern paint is one adjustable
+  Whac-A-Mole, Dino run, Brick breaker and Flappy tap, question counts for
+  Multiple choice, plus size/length/streak settings for Pattern paint, Simon
+  Says, Tile flip, Stroop test and Schulte grid are set per step in the alarm
+  editor and in **Try a challenge** previews. Pattern paint is one adjustable
   type (3×3 / 6×6 / 9×9) instead of three separate plan entries.
 - **Five UI languages** — English, 中文, 日本語, Français and Deutsch, selected
   from the top-right language menu. The choice is remembered per browser;
   user-written questions, choices and alarm labels are shown as entered.
+- **UI themes** — green, red, yellow, blue and violet accents, selectable in
+  **Settings → Appearance**, or a random daily theme that never repeats
+  yesterday's colour. Themes apply to the panel, challenge pages and public
+  alarm links.
 - **Question bank & question sets** — the **Challenges** tab stores individual
   text and multiple-choice questions with 2–6 options. Multiple-choice
   challenges take a per-step **Questions** parameter (1–10), and text answers
@@ -104,8 +144,8 @@ More screens: [shared shortlink + QR](docs/shortlink.png) ·
 - **Logs** — service startup/shutdown, alarm fire/close events, request errors
   and the last 30 alarm outcomes, all in the **Logs** tab.
 - **Backup & restore** — download a ZIP containing the database, alarms,
-  challenges, settings, logs and music. Restore stages the ZIP and applies it
-  at the next service start, keeping a safety copy.
+  challenges, settings, logs, music and finish sounds. Restore stages the ZIP
+  and applies it at the next service start, keeping a safety copy.
 - **Link retirement** — private challenge links and the last-result view stop
   working a configurable number of minutes after an alarm stops (default 30).
   The public alarm link itself follows the per-link expiration in the Links tab
@@ -136,8 +176,11 @@ More screens: [shared shortlink + QR](docs/shortlink.png) ·
    - text → enter the answer;
    - multiple choice → pick one option;
    - colour match → tap the swatch matching the target;
-   - pattern paint → reproduce the small highlighted grid.
-   Correct → their row is marked done. Wrong → a fresh challenge is issued.
+   - pattern paint → reproduce the small highlighted grid;
+   - minigames → complete the on-screen game or puzzle (parameters such as
+     target, size or question count are configurable in the alarm editor).
+   Correct → their row is marked done. Wrong → the correct choice/text answer
+   is shown for 3 seconds, then a fresh challenge is issued.
    All-mode stops when the last selected person answers; count-mode stops as
    soon as the target is reached. Remaining links become read-only.
 4. If nobody finishes within the “give up after” limit, the event is marked
@@ -154,9 +197,10 @@ Everything mutable is kept in one data directory:
 
 | File | Contents |
 |---|---|
-| `unzzz.sqlite3` | admin password hash, users, alarms, questions, settings, history |
+| `unzzz.sqlite3` | admin password hash, users, alarms, questions/question sets, settings, history |
 | `beep.wav` | generated two-tone alarm sound |
 | `music/` | uploaded music files |
+| `finish_sounds/` | uploaded finish sound effects (kept separate from music) |
 
 The default depends on how unzzz is started:
 
@@ -199,10 +243,10 @@ Download or build the package matching the machine:
 
 ```bash
 # 64-bit PC / server
-sudo apt install ./unzzz_2.6.3_amd64.deb
+sudo apt install ./unzzz_2.6.4_amd64.deb
 
 # 64-bit Raspberry Pi OS
-sudo apt install ./unzzz_2.6.3_arm64.deb
+sudo apt install ./unzzz_2.6.4_arm64.deb
 ```
 
 The package:
@@ -219,8 +263,8 @@ both architectures from a checkout with:
 
 ```bash
 ./packaging/build-deb.sh
-# dist/unzzz_2.6.3_amd64.deb
-# dist/unzzz_2.6.3_arm64.deb
+# dist/unzzz_2.6.4_amd64.deb
+# dist/unzzz_2.6.4_arm64.deb
 ```
 
 ## Raspberry Pi install
@@ -287,13 +331,12 @@ the device. If `doctor` reports no player, install `alsa-utils` and restart.
 - **Alarms** — next alarm, countdown, cards with mode, selected users, music,
   next occurrence, toggle, **QR**, **Ring now**, **Edit**.
 - **Alarm editor** — label, time, repeat days or one-time date, standard vs
-  challenge, 1–6 selected users, **challenge type** (maths, text, multiple
-  choice, colour match, pattern paint 3×3/6×6/9×9,
-  button hold, typing test, dice, 2048, Snake, Whac-A-Mole, Dino run),
-  **challenges per person** (1–10), ordered or random plan, finish
-  condition (all or fixed
-  number), public shortlink for challenge alarms, music, muted sound, snooze
-  limits, give-up limit. Links are managed in the **Links** tab.
+  challenge, 1–6 selected users, **challenge type** and per-step parameters
+  (targets, sizes, question count), **challenges per person** (1–10), fixed
+  plan or random pool (with **+ Add challenge to pool** / **+ Add all available
+  challenges**), finish condition (all or fixed number), public shortlink for
+  every alarm, fixed or random music, finish sound, muted sound, snooze limits
+  and give-up limit. Links are managed in the **Links** tab.
 - **Skip next** — one-shot suspension of the next occurrence, available on the
   alarm card. The history records a *skipped* event; the following occurrence
   is scheduled normally.
@@ -303,15 +346,17 @@ the device. If `doctor` reports no player, install `alsa-utils` and restart.
   **Modify**, **QR** and **Open link**. Modify edits the slug and optional
   expiration. The all-in-one shortcut opens the ringing alarm, otherwise the
   next scheduled alarm.
-- **Challenges** — add/edit/delete text or multiple-choice questions. Choice
-  questions need 2–6 unique options plus the correct option. Import a CSV with
-  `question,option a,option b,option c,option d,correct answer`. Alarms using
-  text or choice draws from the matching pool.
-- **Music** — upload and preview tracks, then select one in an alarm. Each
-  track has **Test on server** and **Stop** buttons; the test plays through the
-  server's selected playback device. A track cannot be deleted while an alarm,
-  active ring or the finish beep uses it. **Finish beep** selects a global
-  completion sound from the same library.
+- **Challenges** — add/edit/delete individual text or multiple-choice
+  questions; choice questions need 2–6 unique options plus the correct option.
+  CSV imports become managed **question sets** (rename/delete, count shown)
+  instead of listing thousands of rows; `examples/cet4-choice.csv` contains
+  4000 CET-4 word questions. **Try a challenge** lets you set a parameter and
+  play any challenge privately.
+- **Music** — upload and preview tracks, then select one in an alarm or enable
+  random music from a selected track pool. Each track has **Test on server**
+  and **Stop** buttons. **Finish sounds** are uploaded and managed separately
+  from alarm music, with a **Test on server** button; the built-in rising
+  chime is always available.
 - **Identity memory** — after an IP completes a full challenge, the alarm link
   shows that the identity has passed and lists who is still left. The same IP
   cannot claim another identity for that ring.
@@ -320,9 +365,10 @@ the device. If `doctor` reports no player, install `alsa-utils` and restart.
 - **Challenge previews** — every challenge type has a Play button in
   Challenges for a private trial.
 - **Backup & restore** — in Settings; downloads/stages a full ZIP backup.
-- **Settings** — timezone, public base URL, challenge-link lifetime, target
-  alarm volume, current system volume, audio backend/device, sound test,
-  backup & restore, admin password, version/data path.
+- **Settings** — appearance theme (green/red/yellow/blue/violet or random
+  daily), timezone, public base URL, challenge-link lifetime, target alarm
+  volume, current system volume, audio backend/device, sound test, backup &
+  restore, admin password, version/data path.
 - **Language menu** — top-right selector for English, 中文, 日本語, Français and
   Deutsch. It reloads once and is remembered in `localStorage`. User-written
   questions, choices and alarm labels stay as entered. On a minimal Pi/kiosk
@@ -362,32 +408,40 @@ The built-in beep is always available as “Built-in beep”.
 
 ## Challenge types
 
-The alarm editor offers fourteen types:
-
-| Type | What the phone shows | Source |
+| Type | What the phone shows | Source / parameter |
 |---|---|---|
 | **Generated maths** | an arithmetic question | generated per person |
-| **Text question** | a question + text input | Challenges pool, text kind |
-| **Multiple choice** | a question + 2–6 option buttons | Challenges pool, choice kind |
+| **Text question** | a question + text input | Challenges pool; pass at 80% similarity, 3s exact-answer review |
+| **Multiple choice** | 1–10 questions with 2–6 option buttons | Challenges pool; **Questions** parameter 1–10, wrong answer highlights correct option for 3s |
 | **Colour match** | a target swatch + four named colours | generated per person |
-| **Pattern paint** | a highlighted 3×3, 6×6 or 9×9 target + blank grid | generated per person |
+| **Pattern paint** | highlighted target + blank grid | generated; **Size** 3×3 / 6×6 / 9×9 |
 | **Button hold** | hold an on-screen button for five seconds | generated per person |
 | **Typing test** | type a generated phrase exactly; copy/paste blocked | generated per person |
 | **Roll dice** | roll a die and match the target; the fifth try is guaranteed | generated per person |
-| **2048** | play a 4×4 2048 board and reach the 128 tile | generated per person |
-| **Snake** | eat 10 apples with the on-screen joystick | generated per person |
-| **Whac-A-Mole** | hit 10 moles | generated per person |
-| **Dino run** | jump over 15 obstacles | generated per person |
+| **2048** | 4×4 rounded-square 2048 board | generated; **Target** 64–2048 |
+| **Snake** | eat apples without crashing | generated; **Apples** 5–50 |
+| **Whac-A-Mole** | hit moles | generated; **Moles** 5–30 |
+| **Dino run** | jump/hold over varied cactus obstacles | generated; **Obstacles** 5–30 |
+| **Simon Says** | 2×2 colour pad sequence memory | generated; **Length** 3–8 |
+| **Tile flip** | 4×4 concentration card pairs | generated; **Pairs** 4–8 |
+| **Stroop test** | tap ink colour, not the word | generated; **Streak** 3–10 |
+| **Schulte grid** | tap numbers in ascending order | generated; **Size** 3–5 |
+| **Lights Out** | tap lit cells to turn them off | generated; 3×3/4×4 with 5–8 lit cells |
+| **Mini Sudoku** | 4×4 Sudoku with 4–6 blanks | generated per person |
+| **Sliding puzzle** | 3×3 8-puzzle | generated per person |
+| **Brick breaker** | drag paddle to clear bricks on canvas | generated; **Bricks** 4–16 |
+| **Flappy tap** | tap through continuous pipe gaps | generated; **Gaps** 5–20 |
+| **Sort bars** | tap two bars to swap heights or shades | generated per person |
+| **Rhythm tap** | watch and repeat a beat within timing window | generated per person |
+| **Slider mix** | match an RGB target with three sliders | generated per person |
 
-Wrong answers issue a fresh challenge (and, for generated types, a new
-pattern/colour pair). **Challenges per person** controls how many correct
-challenges each selected person must pass; the alarm only marks that person
-done after the last one. When the count is greater than one, the editor exposes
-an ordered plan: each step can be a different type, with 3×3, 6×6 or 9×9
-pattern grids, a five-second hold, a typing test, or dice. Math difficulty is
-fixed at normal. A choice question's correct answer must exactly match one of
-its options.
-participants see the same question at the same position in the plan.
+Wrong choice answers highlight the correct option for 3 seconds; wrong text
+answers show the exact answer for 3 seconds before a fresh challenge is issued.
+**Challenges per person** controls how many correct challenge steps each
+selected person must pass; the alarm marks that person done after the last one.
+When the count is greater than one, the editor exposes an ordered plan (fixed)
+or a pool (random). If a choice/text step has no questions configured, the
+participant sees a 3-second reminder and receives a random available challenge.
 
 ## Shared shortlinks and QR codes
 
@@ -402,8 +456,9 @@ http://192.168.5.19:8888/alarmmorning
 - Save the alarm, then press **QR** on its card (or **Link & QR** in the ringing
   dock) to show the QR and copy the URL.
 - A challenge link lists the selected users while ringing; tapping “I am …”
-  redirects to that person's question. A standard link shows **Stop alarm** and
-  **Snooze**.
+  redirects to that person's question. A ringing standard link shows a
+  **Hold to stop alarm** button that fills for about 2.4 seconds before
+  stopping the alarm (the panel does not stop a ringing standard alarm).
 - Changing the slug invalidates previously shared links/printed QR codes.
 - Slugs are distinct from the private per-user `/s/<token>` links.
 - **Links** lists every enabled alarm link plus the all-in-one shortcut. Each
@@ -422,7 +477,7 @@ http://192.168.5.19:8888/alarmmorning
 
 ## Multiple-choice question CSV
 
-In **Challenges → Import multiple choice**:
+In **Challenges → Import multiple choice as a question set**:
 
 ```csv
 question,option a,option b,option c,option d,correct answer
@@ -434,8 +489,12 @@ How many days are in a week?,5,6,7,8,c
 - 2–6 options are accepted; with the standard format use four.
 - Correct answer can be the letter (`a`–`d`), the 1-based option number, or the
   exact option text.
-- Import is capped by the normal 200-question limit.
+- Imports become managed **question sets** (name, count, rename, delete) and
+  are not listed row-by-row; the total question limit is 20,000 and CSV rows
+  up to 10,000.
 - Sample: [choice-questions-example.csv](docs/choice-questions-example.csv).
+- Full example set: [examples/cet4-choice.csv](examples/cet4-choice.csv)
+  (4000 CET-4 words with four Chinese options each).
 
 ## CLI
 
@@ -454,7 +513,7 @@ Flags: `--no-audio` (silent test server), `--audio-cmd '<command>'`,
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `UNZZZ_DATA_DIR` | `/var/lib/unzzz` (root) or `$XDG_DATA_HOME/unzzz` | SQLite DB, beep, uploaded music |
+| `UNZZZ_DATA_DIR` | `/var/lib/unzzz` (root) or `$XDG_DATA_HOME/unzzz` | SQLite DB, beep, uploaded music and finish sounds |
 | `UNZZZ_BIND` | `0.0.0.0` | Listen address |
 | `UNZZZ_PORT` | `8888` | Listen port |
 | `UNZZZ_AUDIO_CMD` | auto | Custom player; `{file}` is substituted. `none` = silent. |
@@ -506,13 +565,15 @@ sudo systemctl restart unzzz
 
 `UNZZZ_DATA_DIR` contains:
 
-- `unzzz.sqlite3` — settings, password hash, sessions, users, questions, music
-  metadata, alarms, events, challenges;
+- `unzzz.sqlite3` — settings, password hash, sessions, users, questions and
+  question sets, music/finish-sound metadata, alarms, events, challenges;
 - `beep.wav` — regenerated if missing;
-- `music/` — uploaded audio.
+- `music/` — uploaded alarm music;
+- `finish_sounds/` — uploaded finish sound effects.
 
 Use **Settings → Backup & restore → Download backup** for a portable ZIP
-containing the database, music, alarms, challenges, settings and logs.
+containing the database, music, finish sounds, alarms, challenges, settings
+and logs.
 
 Alarm history is capped at 500 events; sessions expire after 30 days.
 
@@ -591,7 +652,7 @@ event. Press **Skip next** again to undo before the occurrence arrives.
 | Storage | `unzzz/db.py` | One SQLite connection + `RLock`, WAL, in-place v1→v2→v3 migration |
 | Scheduler/engine | `unzzz/engine.py` | 1 s ticker, one ring thread per event, targets, music |
 | Time math | `unzzz/schedule.py` | `zoneinfo`, weekday masks, validation |
-| Challenge types | `unzzz/challenge_types.py` | maths/text/choice/colour/pattern/games generation and checking |
+| Challenge types | `unzzz/challenge_types.py` | maths/text/choice/colour/pattern/minigame generation and checking |
 | Question CSV | `unzzz/question_csv.py` | multiple-choice CSV import and answer-letter validation |
 | Backup | `unzzz/backup.py` | ZIP export, validation and staged restore |
 | Auth | `unzzz/auth.py` | PBKDF2-SHA256, hashed sessions, throttle |
@@ -609,5 +670,6 @@ set. There is no queue and no cron.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). `unzzz/qrcodegen.py` is by Project Nayuki, also
-MIT-licensed; its header is preserved.
+GNU General Public License v2.0 (GPL-2.0). See [LICENSE](LICENSE).
+`unzzz/qrcodegen.py` is by Project Nayuki, MIT-licensed; its header is
+preserved (MIT is compatible with GPL-2.0).

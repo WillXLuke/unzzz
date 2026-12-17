@@ -262,8 +262,8 @@ class PerformanceAndVersionTests(unittest.TestCase):
         ):
             self.assertIn(marker, js)
         from unzzz import __version__
-        self.assertEqual(__version__, "2.6.3")
-        self.assertIn('id="auth-version">2.6.3', html)
+        self.assertEqual(__version__, "2.6.4")
+        self.assertIn('id="auth-version">2.6.4', html)
 
 
 class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
@@ -298,3 +298,33 @@ class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
             "{n} questions · {type}",
         ):
             self.assertIn(key, i18n, key)
+
+
+class AddAllAndDocsTests(unittest.TestCase):
+    def test_add_all_challenges_button_and_docs(self) -> None:
+        root = ASSETS.parents[1]
+        html = (ASSETS / "index.html").read_text()
+        app = (ASSETS / "app.js").read_text()
+        i18n = (ASSETS / "i18n.js").read_text()
+        self.assertIn('id="challenge-plan-add-all"', html)
+        self.assertIn("+ Add all available challenges", html)
+        self.assertIn("challenge-plan-add-all", app)
+        self.assertIn("All available challenges are already in the pool", app)
+        self.assertIn("+ Add all available challenges", i18n)
+        readme = (root / "README.md").read_text()
+        self.assertIn("[中文](README_zh.md)", readme.splitlines()[2])
+        zh = (root / "README_zh.md").read_text()
+        self.assertIn("[English](README.md)", zh)
+        for image in (
+            "docs/minigame-dino.png", "docs/minigame-flappy.png",
+            "docs/minigame-2048.png", "docs/minigame-simon.png",
+            "docs/minigame-sudoku.png", "docs/minigame-sliders.png",
+            "docs/theme-green.png", "docs/theme-red.png",
+            "docs/theme-yellow.png", "docs/theme-blue.png",
+            "docs/theme-violet.png",
+        ):
+            self.assertIn(image, readme)
+            self.assertTrue((root / image).is_file(), image)
+            self.assertTrue((root / image).stat().st_size > 10000)
+        self.assertIn("GPL-2.0", readme)
+        self.assertIn("GNU GENERAL PUBLIC LICENSE", (root / "LICENSE").read_text())

@@ -193,7 +193,7 @@
     $("#screen-auth").hidden = false;
     $("#login-form").hidden = mode !== "login";
     $("#setup-form").hidden = mode !== "setup";
-    $("#auth-version").textContent = "2.6.3";
+    $("#auth-version").textContent = "2.6.4";
     $("#login-error").textContent = "";
     $("#setup-error").textContent = "";
     setTimeout(() => {
@@ -739,6 +739,8 @@
     $("#challenge-plan-wrap").hidden = single;
     const addButton = $("#challenge-plan-add");
     if (addButton) addButton.hidden = !randomOrder;
+    const addAllButton = $("#challenge-plan-add-all");
+    if (addAllButton) addAllButton.hidden = !randomOrder;
     const planTitle = $("#challenge-plan-title");
     const planHint = $("#challenge-plan-hint");
     if (planTitle) planTitle.textContent = randomOrder ? "Challenge pool" : "Challenge order";
@@ -2414,6 +2416,30 @@
       syncPlanFromDom();
       S.challengePlan.push(normalizePlanItem({ type: "math" }));
       updateChallengeOptions();
+    });
+    $("#challenge-plan-add-all").addEventListener("click", () => {
+      syncPlanFromDom();
+      const existing = new Set(
+        S.challengePlan.map((item) => normalizePlanItem(item).type)
+      );
+      const missing = PLAN_OPTIONS
+        .map(([value]) => value)
+        .filter((type) => !existing.has(type));
+      if (!missing.length) {
+        toast("All available challenges are already in the pool");
+        return;
+      }
+      const room = Math.max(0, 30 - S.challengePlan.length);
+      const additions = missing.slice(0, room).map((type) =>
+        normalizePlanItem({ type })
+      );
+      if (!additions.length) {
+        toast("The challenge pool already has 30 entries", "error");
+        return;
+      }
+      S.challengePlan.push(...additions);
+      updateChallengeOptions();
+      toast(`Added ${additions.length} challenge${additions.length === 1 ? "" : "s"}`);
     });
     $("#challenge-plan-list").addEventListener("change", (event) => {
       const row = event.target.closest("[data-plan-index]");

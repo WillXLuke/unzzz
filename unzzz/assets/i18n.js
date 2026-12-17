@@ -734,6 +734,8 @@
     "Maximum challenges": ["最多挑战数", "最大チャレンジ数", "Défis maximum", "Maximale Herausforderungen"],
     "Minimum challenges": ["最少挑战数", "最小チャレンジ数", "Défis minimum", "Minimale Herausforderungen"],
     "+ Add challenge to pool": ["+ 添加挑战到挑战池", "+ チャレンジを候補に追加", "+ Ajouter un défi au pool", "+ Herausforderung zum Pool hinzufügen"],
+    "+ Add all available challenges": ["+ 添加所有可用挑战", "+ 利用可能な全チャレンジを追加", "+ Ajouter tous les défis disponibles", "+ Alle verfügbaren Herausforderungen hinzufügen"],
+    "All available challenges are already in the pool": ["所有可用挑战都已在挑战池中", "利用可能な全チャレンジはすでに候補にあります", "Tous les défis disponibles sont déjà dans le pool", "Alle verfügbaren Herausforderungen sind bereits im Pool"],
     "+ Add option": ["+ 添加选项", "+ 選択肢を追加", "+ Ajouter une option", "+ Option hinzufügen"],
     "Level": ["级别", "レベル", "Niveau", "Stufe"],
     "Message": ["消息", "メッセージ", "Message", "Nachricht"],
