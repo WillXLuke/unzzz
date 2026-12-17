@@ -8,6 +8,7 @@
   const S = {
     data: null, offset: 0, timer: null, submitting: false,
     revealUntil: 0, noticeDismissed: "", noticeTimer: null,
+    noticeKey: "", noticeDeadline: 0, epoch: 0,
     gameTimers: [], gameTimeouts: [], gameFrames: new Set(),
     selection: { choice: null, color: null, cells: new Set() },
   };
@@ -489,9 +490,16 @@
     const data = S.data;
     if (!data) return;
     stopChallengeTimers();
-    if (S.noticeTimer) {
-      clearTimeout(S.noticeTimer);
-      S.noticeTimer = null;
+    const activeNoticeKey = (
+      data.state === "ringing" && !data.answered && data.payload?.notice
+    ) ? JSON.stringify([data.question, data.payload]) : "";
+    if (!activeNoticeKey) {
+      if (S.noticeTimer) {
+        clearTimeout(S.noticeTimer);
+        S.noticeTimer = null;
+      }
+      S.noticeKey = "";
+      S.noticeDeadline = 0;
     }
 
     if (data.state !== "ringing") {
@@ -545,15 +553,22 @@
 
     const notice = data.payload?.notice;
     if (notice) {
-      const noticeKey = JSON.stringify([data.question, data.payload]);
+      const noticeKey = activeNoticeKey;
       if (S.noticeDismissed !== noticeKey) {
         const seconds = Math.max(1, Number(data.payload?.notice_seconds) || 3);
+        if (S.noticeKey !== noticeKey || !S.noticeDeadline) {
+          S.noticeKey = noticeKey;
+          S.noticeDeadline = Date.now() + seconds * 1000;
+        }
+        const remaining = Math.max(
+          1, Math.ceil((S.noticeDeadline - Date.now()) / 1000)
+        );
         $("#content").innerHTML = `
           <div class="challenge-result notice-page">
             <div class="result-icon">⏳</div>
             <h2>Challenge reminder</h2>
             <p>${esc(notice)}</p>
-            <p class="muted small">Starting a random challenge in ${seconds} seconds…</p>
+            <p class="muted small">Starting a random challenge in ${remaining} second${remaining === 1 ? "" : "s"}…</p>
           </div>`;
         setHeader(
           data.alarm_label,
@@ -561,11 +576,16 @@
           "No questions are configured — switching to an available challenge."
         );
         document.title = window.UNZZZ_I18N?.t("Wake up · unzzz") || "Wake up · unzzz";
-        S.noticeTimer = setTimeout(() => {
-          S.noticeTimer = null;
-          S.noticeDismissed = noticeKey;
-          render();
-        }, seconds * 1000);
+        if (!S.noticeTimer) {
+          const delay = Math.max(0, S.noticeDeadline - Date.now());
+          S.noticeTimer = setTimeout(() => {
+            S.noticeTimer = null;
+            S.noticeDismissed = noticeKey;
+            S.noticeKey = "";
+            S.noticeDeadline = 0;
+            render();
+          }, delay);
+        }
         return;
       }
     } else {
@@ -2103,6 +2123,7 @@
   });
 
   async function fetchState(initial = false) {
+    const epoch = S.epoch;
     let res;
     try {
       res = await fetch(`/api/s/${encodeURIComponent(token)}`, {
@@ -2115,6 +2136,7 @@
     }
     let body = null;
     try { body = await res.json(); } catch (_err) { /* noop */ }
+    if (epoch !== S.epoch) return;
     if (!res.ok || !body?.ok) {
       if (initial) showError(body?.error || "This shortlink is not valid.");
       return;
@@ -2259,6 +2281,7 @@
       }
     }
     S.submitting = true;
+    S.epoch += 1;
     const button = $("#answer-btn");
     if (button) {
       button.disabled = true;
@@ -2296,6 +2319,7 @@
           button.textContent = "Next question…";
         }
         setTimeout(() => {
+          S.epoch += 1;
           S.data = nextData;
           S.offset = nextOffset;
           S.revealUntil = 0;
@@ -2303,7 +2327,7 @@
           if (input) input.disabled = false;
           resetSelection();
           render();
-          if (!body.all_done && S.data.required > 1) {
+          if (!body.intermediate && !body.all_done && S.data.required > 1) {
             const fb = $("#feedback");
             if (fb) {
               fb.textContent = `Correct — ${S.data.solved}/${S.data.required} challenges passed.`;
@@ -2346,6 +2370,7 @@
           button.textContent = "Next question…";
         }
         setTimeout(() => {
+          S.epoch += 1;
           S.data = nextData;
           S.offset = nextOffset;
           S.revealUntil = 0;
@@ -2356,6 +2381,7 @@
         }, 3000);
         return;
       }
+      S.epoch += 1;
       S.data = nextData;
       S.offset = nextData.server_time - Date.now() / 1000;
       if (body.status === "wrong") {
@@ -2377,7 +2403,7 @@
       }
       render();
       if (body.status === "correct") {
-        if (!body.all_done && S.data.required > 1) {
+        if (!body.intermediate && !body.all_done && S.data.required > 1) {
           const fb = $("#feedback");
           if (fb) {
             fb.textContent = `Correct — ${S.data.solved}/${S.data.required} challenges passed.`;

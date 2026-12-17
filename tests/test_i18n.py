@@ -262,8 +262,8 @@ class PerformanceAndVersionTests(unittest.TestCase):
         ):
             self.assertIn(marker, js)
         from unzzz import __version__
-        self.assertEqual(__version__, "2.6.4")
-        self.assertIn('id="auth-version">2.6.4', html)
+        self.assertEqual(__version__, "2.6.5")
+        self.assertIn('id="auth-version">2.6.5', html)
 
 
 class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
@@ -298,6 +298,30 @@ class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
             "{n} questions · {type}",
         ):
             self.assertIn(key, i18n, key)
+
+
+class Release265RegressionTests(unittest.TestCase):
+    def test_notice_timer_copy_and_random_count_ui(self) -> None:
+        html = (ASSETS / "index.html").read_text()
+        app = (ASSETS / "app.js").read_text()
+        js = (ASSETS / "challenge.js").read_text()
+        i18n = (ASSETS / "i18n.js").read_text()
+        web = (ASSETS.parent / "web.py").read_text()
+        self.assertIn('id="challenge-count-field"', html)
+        self.assertIn('$("#challenge-count-field")', app)
+        self.assertIn("countField.hidden = randomOrder", app)
+        self.assertIn('data-action="duplicate"', app)
+        self.assertIn('/duplicate', app)
+        self.assertIn('def alarm_duplicate', web)
+        self.assertIn('"Alarm copied"', i18n)
+        self.assertIn('"Copy alarm"', i18n)
+        self.assertIn("noticeDeadline", js)
+        self.assertNotIn(
+            "if (S.noticeTimer) {\n      clearTimeout(S.noticeTimer);\n      S.noticeTimer = null;\n    }\n\n    if (data.state",
+            js,
+        )
+        self.assertIn("body.intermediate", js)
+        self.assertIn("epoch !== S.epoch", js)
 
 
 class AddAllAndDocsTests(unittest.TestCase):

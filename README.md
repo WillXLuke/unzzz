@@ -76,14 +76,19 @@ never repeats yesterday's theme.
   assigned that many challenges from the pool (honouring each entry's target
   or size parameter), so different people can receive different sequences.
   Use **+ Add challenge to pool** for one entry or **+ Add all available
-  challenges** to fill the whole pool in one click.
+  challenges** to fill the whole pool in one click. In random mode the fixed
+  **Challenges per person** field is hidden; the random count range controls
+  how many challenges each person gets.
 - **Random alarm music** — tick **Random music from selected tracks** to pick
   one track per ring from the chosen music pool.
 - **Adjustable challenge parameters** — target counts for 2048, Snake,
   Whac-A-Mole, Dino run, Brick breaker and Flappy tap, question counts for
   Multiple choice, plus size/length/streak settings for Pattern paint, Simon
   Says, Tile flip, Stroop test and Schulte grid are set per step in the alarm
-  editor and in **Try a challenge** previews. Pattern paint is one adjustable
+  editor and in **Try a challenge** previews. A multiple-choice step with
+  several questions shows "Question N of M" and counts as one passed challenge
+  only after the final question; a wrong answer keeps the same question number
+  and shows the correct option for 3 seconds. Pattern paint is one adjustable
   type (3×3 / 6×6 / 9×9) instead of three separate plan entries.
 - **Five UI languages** — English, 中文, 日本語, Français and Deutsch, selected
   from the top-right language menu. The choice is remembered per browser;
@@ -106,6 +111,9 @@ never repeats yesterday's theme.
 - **Skip the next ring** — every alarm card has **Skip next**. The next
   scheduled occurrence is recorded as *skipped* and beyond it the normal
   schedule continues. Press **Undo skip** to cancel.
+- **Copy alarms** — every alarm card has **Copy**. It creates a disabled copy
+  named `<original label>-copy`, copying all settings, participants, challenge
+  plan and music, and generates a fresh shortlink.
 - **Single vs. multi-person** — a challenge with one selected user can be
   snoozed; a challenge with several users cannot. Standard alarms always snooze.
 - **Shared alarm shortlink + QR** — every alarm (standard and challenge) gets
@@ -243,10 +251,10 @@ Download or build the package matching the machine:
 
 ```bash
 # 64-bit PC / server
-sudo apt install ./unzzz_2.6.4_amd64.deb
+sudo apt install ./unzzz_2.6.5_amd64.deb
 
 # 64-bit Raspberry Pi OS
-sudo apt install ./unzzz_2.6.4_arm64.deb
+sudo apt install ./unzzz_2.6.5_arm64.deb
 ```
 
 The package:
@@ -263,8 +271,8 @@ both architectures from a checkout with:
 
 ```bash
 ./packaging/build-deb.sh
-# dist/unzzz_2.6.4_amd64.deb
-# dist/unzzz_2.6.4_arm64.deb
+# dist/unzzz_2.6.5_amd64.deb
+# dist/unzzz_2.6.5_arm64.deb
 ```
 
 ## Raspberry Pi install
@@ -329,12 +337,13 @@ the device. If `doctor` reports no player, install `alsa-utils` and restart.
 ## Panel guide
 
 - **Alarms** — next alarm, countdown, cards with mode, selected users, music,
-  next occurrence, toggle, **QR**, **Ring now**, **Edit**.
+  next occurrence, toggle, **QR**, **Ring now**, **Copy**, **Edit**.
 - **Alarm editor** — label, time, repeat days or one-time date, standard vs
   challenge, 1–6 selected users, **challenge type** and per-step parameters
-  (targets, sizes, question count), **challenges per person** (1–10), fixed
-  plan or random pool (with **+ Add challenge to pool** / **+ Add all available
-  challenges**), finish condition (all or fixed number), public shortlink for
+  (targets, sizes, question count), **challenges per person** (1–10, hidden
+  when order is Random), fixed plan or random pool (with **+ Add challenge to
+  pool** / **+ Add all available challenges**), finish condition (all or fixed
+  number), public shortlink for
   every alarm, fixed or random music, finish sound, muted sound, snooze limits
   and give-up limit. Links are managed in the **Links** tab.
 - **Skip next** — one-shot suspension of the next occurrence, available on the
@@ -351,7 +360,8 @@ the device. If `doctor` reports no player, install `alsa-utils` and restart.
   CSV imports become managed **question sets** (rename/delete, count shown)
   instead of listing thousands of rows; `examples/cet4-choice.csv` contains
   4000 CET-4 word questions. **Try a challenge** lets you set a parameter and
-  play any challenge privately.
+  play any challenge privately; a text/choice preview with no configured
+  questions shows the same 3-second reminder before a random challenge.
 - **Music** — upload and preview tracks, then select one in an alarm or enable
   random music from a selected track pool. Each track has **Test on server**
   and **Stop** buttons. **Finish sounds** are uploaded and managed separately

@@ -554,6 +554,7 @@ class Handler(BaseHTTPRequestHandler):
         ("DELETE", re.compile(r"^/api/music/(?P<id>\d+)$"), "music_delete"),
         ("GET", re.compile(r"^/api/music/(?P<id>\d+)/file$"), "music_file"),
         ("POST", re.compile(r"^/api/alarms$"), "alarm_create"),
+        ("POST", re.compile(r"^/api/alarms/(?P<id>\d+)/duplicate$"), "alarm_duplicate"),
         ("PUT", re.compile(r"^/api/alarms/(?P<id>\d+)$"), "alarm_update"),
         ("DELETE", re.compile(r"^/api/alarms/(?P<id>\d+)$"), "alarm_delete"),
         ("POST", re.compile(r"^/api/alarms/(?P<id>\d+)/toggle$"), "alarm_toggle"),
@@ -1525,9 +1526,14 @@ class Handler(BaseHTTPRequestHandler):
         kind = raw
         if kind == "random_choice":
             kind = "choice"
-        spec = generate_challenge(
-            kind, "normal", pool, pattern_size=pattern_size, param=param
-        )
+        if kind in CUSTOM_TYPES and not any(
+            (q.get("kind") or "text") == kind for q in pool
+        ):
+            spec = self.app.engine._fallback_challenge_spec("normal")
+        else:
+            spec = generate_challenge(
+                kind, "normal", pool, pattern_size=pattern_size, param=param
+            )
         now = time.time()
         plan = [plan_item]
         event = self.app.store.create_event(
@@ -1786,6 +1792,69 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, error)
         alarm = self.app.store.create_alarm(clean)
         self._send_json({"ok": True, "alarm": self._alarm_view_response(alarm)}, 201)
+
+    def alarm_duplicate(self, match, body) -> None:
+        self._require_admin()
+        alarm_id = self._int_id(match)
+        existing = self.app.store.get_alarm(alarm_id)
+        if not existing:
+            raise ApiError(404, "Alarm not found")
+        suffix = "-copy"
+        original = str(existing.get("label") or "Alarm").strip() or "Alarm"
+        label = (original[: max(1, 60 - len(suffix))].rstrip() + suffix).strip()
+        try:
+            raw_plan = json.loads(existing.get("challenge_plan") or "null")
+        except (TypeError, ValueError):
+            raw_plan = None
+        try:
+            raw_music = json.loads(existing.get("music_pool") or "[]")
+        except (TypeError, ValueError):
+            raw_music = []
+        participants = [
+            int(u["id"]) for u in self.app.store.alarm_participants(alarm_id)
+        ]
+        pattern_size = 3
+        if isinstance(raw_plan, list) and raw_plan:
+            first = raw_plan[0]
+            if isinstance(first, dict) and str(first.get("type", "")).startswith("pattern"):
+                try:
+                    pattern_size = int(first.get("size", first.get("param", 3)))
+                except (TypeError, ValueError):
+                    pattern_size = 3
+        copy_body = {
+            "label": label,
+            "time": existing["time"],
+            "days": mask_to_days(existing["days_mask"]),
+            "once_date": existing.get("once_date"),
+            "enabled": False,
+            "mode": existing["mode"],
+            "difficulty": existing.get("difficulty", "normal"),
+            "snooze_minutes": existing.get("snooze_minutes", 9),
+            "max_snoozes": existing.get("max_snoozes", 2),
+            "max_ring_minutes": existing.get("max_ring_minutes", 15),
+            "participants": participants,
+            "completion_mode": existing.get("completion_mode", "all"),
+            "target_count": existing.get("target_count", 1),
+            "challenge_count": existing.get("challenge_count", 1),
+            "challenge_plan": raw_plan,
+            "challenge_order": existing.get("challenge_order", "fixed"),
+            "challenge_random_min": existing.get("challenge_random_min", 1),
+            "challenge_random_max": existing.get("challenge_random_max", 1),
+            "pattern_size": pattern_size,
+            "finish_beep": bool(existing.get("finish_beep", 0)),
+            "muted": bool(existing.get("muted", 0)),
+            "challenge_type": existing.get("challenge_type", "math"),
+            "music_id": existing.get("music_id"),
+            "music_random": bool(existing.get("music_random", 0)),
+            "music_ids": raw_music if isinstance(raw_music, list) else [],
+        }
+        clean, error = self.app.validate_alarm(copy_body)
+        if error:
+            raise ApiError(400, error)
+        alarm = self.app.store.create_alarm(clean)
+        self._send_json(
+            {"ok": True, "alarm": self._alarm_view_response(alarm)}, 201
+        )
 
     def alarm_update(self, match, body) -> None:
         self._require_admin()

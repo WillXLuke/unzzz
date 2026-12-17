@@ -2273,6 +2273,7 @@ class ChoiceCountAndFallbackTests(ApiBase):
         first = self.fx.answer(token, stored["answer"])
         self.assertEqual(first["status"], "correct")
         self.assertFalse(first["all_done"])
+        self.assertTrue(first["intermediate"])
         _status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
         self.assertEqual(state["challenge"]["payload"]["choice_total"], 2)
         self.assertEqual(state["challenge"]["payload"]["choice_index"], 2)
@@ -2282,6 +2283,99 @@ class ChoiceCountAndFallbackTests(ApiBase):
         second = self.fx.answer(token, stored["answer"])
         self.assertEqual(second["status"], "correct")
         self.assertTrue(second["all_done"])
+
+    def test_choice_multi_question_steps_pass_each_challenge(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        for index, answer in enumerate("ABCD"):
+            self.fx.add_question(
+                f"StepQ{index}?", answer, "choice", ["A", "B", "C", "D"]
+            )
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[user["id"]],
+            challenge_type="choice", challenge_count=2,
+            challenge_plan=[
+                {"type": "choice", "param": 2},
+                {"type": "choice", "param": 2},
+            ],
+            slug="choice-two-steps",
+        )
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        stored = self.fx.store.get_challenge_by_token(token)
+        first = self.fx.answer(token, stored["answer"])
+        self.assertTrue(first["intermediate"])
+        self.assertEqual(first["answer"]["solved"], 0)
+        self.assertEqual(first["answer"]["challenge_type"], "choice")
+        stored = self.fx.store.get_challenge_by_token(token)
+        second = self.fx.answer(token, stored["answer"])
+        self.assertFalse(second["all_done"])
+        self.assertEqual(second["answer"]["solved"], 1)
+        self.assertEqual(second["answer"]["challenge_type"], "choice")
+        self.assertEqual(second["answer"]["payload"]["choice_total"], 2)
+        self.assertEqual(second["answer"]["payload"]["choice_index"], 1)
+        stored = self.fx.store.get_challenge_by_token(token)
+        third = self.fx.answer(token, stored["answer"])
+        self.assertTrue(third["intermediate"])
+        self.assertEqual(third["answer"]["solved"], 1)
+        stored = self.fx.store.get_challenge_by_token(token)
+        fourth = self.fx.answer(token, stored["answer"])
+        self.assertEqual(fourth["status"], "correct")
+        self.assertTrue(fourth["all_done"])
+        self.assertTrue(fourth["answer"]["answered"])
+        self.assertEqual(fourth["answer"]["solved"], 2)
+
+    def test_empty_question_preview_shows_notice_fallback(self) -> None:
+        self.fx.setup_admin()
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/challenges/preview", {"type": "choice"}
+        )
+        self.assertEqual(status, 201, data)
+        url = data["url"]
+        token = url.split("/")[-1]
+        status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        self.assertEqual(status, 200, state)
+        challenge = state["challenge"]
+        self.assertEqual(challenge["payload"]["notice_seconds"], 3)
+        self.assertIn("No questions are configured", challenge["payload"]["notice"])
+        self.assertNotEqual(challenge["challenge_type"], "choice")
+        self.assertTrue(challenge["question"])
+
+    def test_duplicate_alarm_appends_copy_suffix_and_disables(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        alarm = self.fx.create_alarm(
+            label="Morning stretch", time="07:15", days=[1, 3, 5],
+            enabled=True, mode="challenge", participants=[user["id"]],
+            challenge_type="choice", challenge_count=2,
+            challenge_plan=[
+                {"type": "choice", "param": 2}, {"type": "math"},
+            ],
+            challenge_order="fixed", completion_mode="count", target_count=1,
+            slug="morning-stretch-original", muted=True, finish_beep=True,
+        )
+        status, data, _ = self.fx.client.request(
+            "POST", f"/api/alarms/{alarm['id']}/duplicate", {}
+        )
+        self.assertEqual(status, 201, data)
+        copy = data["alarm"]
+        self.assertNotEqual(copy["id"], alarm["id"])
+        self.assertEqual(copy["label"], "Morning stretch-copy")
+        self.assertFalse(copy["enabled"])
+        self.assertIsNone(copy["next_fire"])
+        self.assertTrue(copy["slug"])
+        self.assertNotEqual(copy["slug"], alarm["slug"])
+        self.assertEqual(copy["time"], "07:15")
+        self.assertEqual(copy["days"], [1, 3, 5])
+        self.assertEqual(copy["participant_ids"], [user["id"]])
+        self.assertEqual(copy["challenge_plan"], alarm["challenge_plan"])
+        self.assertEqual(copy["challenge_count"], 2)
+        self.assertEqual(copy["completion_mode"], "count")
+        self.assertTrue(copy["muted"])
+        self.assertTrue(copy["finish_beep"])
+        remaining = self.fx.store.get_alarm(alarm["id"])
+        self.assertTrue(remaining["enabled"])
+        self.assertEqual(remaining["label"], "Morning stretch")
 
     def test_empty_question_pool_shows_notice_then_random_challenge(self) -> None:
         self.fx.setup_admin()

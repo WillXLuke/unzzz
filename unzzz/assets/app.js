@@ -193,7 +193,7 @@
     $("#screen-auth").hidden = false;
     $("#login-form").hidden = mode !== "login";
     $("#setup-form").hidden = mode !== "setup";
-    $("#auth-version").textContent = "2.6.4";
+    $("#auth-version").textContent = "2.6.5";
     $("#login-error").textContent = "";
     $("#setup-error").textContent = "";
     setTimeout(() => {
@@ -606,6 +606,7 @@
             ${alarm.slug ? `<button class="btn ghost tiny" type="button" data-action="link" data-id="${alarm.id}" title="Shortlink and QR code">QR</button>` : ""}
             ${alarm.enabled && alarm.next_fire ? `<button class="btn ghost tiny" type="button" data-action="skip" data-id="${alarm.id}" data-skip="${alarm.skip_next ? "0" : "1"}" title="Skip the next scheduled ring">${alarm.skip_next ? "Undo skip" : "Skip next"}</button>` : ""}
             <button class="btn ghost tiny" type="button" data-action="ring" data-id="${alarm.id}"${ringing ? " disabled" : ""}>${ringing ? (snoozed ? "Snoozed" : "Ringing") : "Ring now"}</button>
+            <button class="btn ghost tiny" type="button" data-action="duplicate" data-id="${alarm.id}" title="Copy alarm">Copy</button>
             <button class="btn tiny" type="button" data-action="edit" data-id="${alarm.id}">Edit</button>
           </div>
         </article>`;
@@ -634,6 +635,14 @@
       await api(`/api/alarms/${id}/skip`, { method: "POST", body: { skip } });
       await refresh();
       toast(skip ? "Next ring will be skipped" : "Skip cancelled");
+    } catch (err) { toast(err.message, "error"); }
+  }
+
+  async function duplicateAlarm(id) {
+    try {
+      await api(`/api/alarms/${id}/duplicate`, { method: "POST", body: {} });
+      await refresh();
+      toast("Alarm copied");
     } catch (err) { toast(err.message, "error"); }
   }
 
@@ -734,6 +743,8 @@
     const count = Math.max(1, Math.min(10, Number($("#alarm-challenge-count").value) || 1));
     const randomOrder = $("#alarm-challenge-order").value === "random";
     $("#random-range-field").hidden = !randomOrder;
+    const countField = $("#challenge-count-field");
+    if (countField) countField.hidden = randomOrder;
     const single = !randomOrder && count <= 1;
     $("#single-challenge-type-field").hidden = !single;
     $("#challenge-plan-wrap").hidden = single;
@@ -2362,6 +2373,8 @@
       } else if (btn.dataset.action === "edit") {
         const alarm = findAlarm(id);
         if (alarm) openAlarmDialog(alarm);
+      } else if (btn.dataset.action === "duplicate") {
+        duplicateAlarm(id);
       } else if (btn.dataset.action === "link") {
         const alarm = findAlarm(id);
         if (alarm) openLinkDialog(alarm);

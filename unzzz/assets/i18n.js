@@ -790,6 +790,8 @@
     "Restart": ["重新开始", "やり直す", "Recommencer", "Neu starten"],
     "Crashed — tap Restart.": ["撞到了 — 点重新开始。", "クラッシュ — 「やり直す」をタップ。", "Échec — touchez Recommencer.", "Abgestürzt — tippe auf Neu starten."],
     "Tap each lit light to turn it off.": ["点一下亮着的灯把它关掉。", "点灯しているライトをタップして消してください。", "Touchez chaque lumière allumée pour l'éteindre.", "Tippe auf jedes leuchtende Licht, um es auszuschalten."],
+    "Copy alarm": ["复制闹钟", "アラームをコピー", "Copier l'alarme", "Alarm kopieren"],
+    "Alarm copied": ["闹钟已复制", "アラームをコピーしました", "Alarme copiée", "Alarm kopiert"],
   };
 
   // English templates use positional placeholders so `fill()` can format them

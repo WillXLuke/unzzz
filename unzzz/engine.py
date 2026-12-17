@@ -1079,6 +1079,7 @@ class Engine:
                         return {
                             "status": "correct",
                             "all_done": False,
+                            "intermediate": True,
                             "answer": self._answer_state(event, updated),
                             "message": (
                                 f"Correct. Question {next_index} of "
