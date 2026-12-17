@@ -262,5 +262,23 @@ class PerformanceAndVersionTests(unittest.TestCase):
         ):
             self.assertIn(marker, js)
         from unzzz import __version__
-        self.assertEqual(__version__, "2.6.0")
-        self.assertIn('id="auth-version">2.6.0', html)
+        self.assertEqual(__version__, "2.6.1")
+        self.assertIn('id="auth-version">2.6.1', html)
+
+
+class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
+    def test_choice_variants_and_layout_fixes(self) -> None:
+        html = (ASSETS / "index.html").read_text()
+        app = (ASSETS / "app.js").read_text()
+        css = (ASSETS / "style.css").read_text()
+        js = (ASSETS / "challenge.js").read_text()
+        self.assertNotIn('value="random_choice"', html)
+        self.assertNotIn('["random_choice",', app)
+        for marker in (
+            "correct-answer", "wrong-answer", "revealUntil",
+            "Next question in 2 seconds", "setTimeout",
+        ):
+            self.assertIn(marker, js)
+        self.assertIn("columns: 2", css)
+        self.assertIn("break-inside: avoid", css)
+        self.assertIn(".choice-option.correct-answer", css)

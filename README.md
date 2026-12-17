@@ -28,7 +28,7 @@ More screens: [shared shortlink + QR](docs/shortlink.png) ·
   challenge. The alarm stops when **everyone selected** answers, or when a
   fixed number of correct answers is reached.
 - **Twenty-five challenge types** — generated maths, text answer, multiple choice,
-  random multiple choice, colour match, pattern paint (3×3, 6×6 or 9×9), a
+  colour match, pattern paint (3×3, 6×6 or 9×9), a
   five-second button hold, an exact typing test, a five-try dice roll, 2048,
   Snake (10 apples), Whac-A-Mole (10 hits), Dino run (15 jumps), plus memory
   and focus games (Simon Says, tile flip pairs, Stroop colour test), logic
@@ -195,10 +195,10 @@ Download or build the package matching the machine:
 
 ```bash
 # 64-bit PC / server
-sudo apt install ./unzzz_2.6.0_amd64.deb
+sudo apt install ./unzzz_2.6.1_amd64.deb
 
 # 64-bit Raspberry Pi OS
-sudo apt install ./unzzz_2.6.0_arm64.deb
+sudo apt install ./unzzz_2.6.1_arm64.deb
 ```
 
 The package:
@@ -215,8 +215,8 @@ both architectures from a checkout with:
 
 ```bash
 ./packaging/build-deb.sh
-# dist/unzzz_2.6.0_amd64.deb
-# dist/unzzz_2.6.0_arm64.deb
+# dist/unzzz_2.6.1_amd64.deb
+# dist/unzzz_2.6.1_arm64.deb
 ```
 
 ## Raspberry Pi install
@@ -284,7 +284,7 @@ the device. If `doctor` reports no player, install `alsa-utils` and restart.
   next occurrence, toggle, **QR**, **Ring now**, **Edit**.
 - **Alarm editor** — label, time, repeat days or one-time date, standard vs
   challenge, 1–6 selected users, **challenge type** (maths, text, multiple
-  choice, random multiple choice, colour match, pattern paint 3×3/6×6/9×9,
+  choice, colour match, pattern paint 3×3/6×6/9×9,
   button hold, typing test, dice, 2048, Snake, Whac-A-Mole, Dino run),
   **challenges per person** (1–10), ordered or random plan, finish
   condition (all or fixed
@@ -302,7 +302,7 @@ the device. If `doctor` reports no player, install `alsa-utils` and restart.
 - **Challenges** — add/edit/delete text or multiple-choice questions. Choice
   questions need 2–6 unique options plus the correct option. Import a CSV with
   `question,option a,option b,option c,option d,correct answer`. Alarms using
-  text, choice or random-choice draw from the matching pool.
+  text or choice draws from the matching pool.
 - **Music** — upload and preview tracks, then select one in an alarm. Each
   track has **Test on server** and **Stop** buttons; the test plays through the
   server's selected playback device. A track cannot be deleted while an alarm,
@@ -365,7 +365,6 @@ The alarm editor offers fourteen types:
 | **Generated maths** | an arithmetic question | generated per person |
 | **Text question** | a question + text input | Challenges pool, text kind |
 | **Multiple choice** | a question + 2–6 option buttons | Challenges pool, choice kind |
-| **Random multiple choice** | a random shared question for that plan step | Challenges pool, choice kind |
 | **Colour match** | a target swatch + four named colours | generated per person |
 | **Pattern paint** | a highlighted 3×3, 6×6 or 9×9 target + blank grid | generated per person |
 | **Button hold** | hold an on-screen button for five seconds | generated per person |
@@ -383,7 +382,7 @@ done after the last one. When the count is greater than one, the editor exposes
 an ordered plan: each step can be a different type, with 3×3, 6×6 or 9×9
 pattern grids, a five-second hold, a typing test, or dice. Math difficulty is
 fixed at normal. A choice question's correct answer must exactly match one of
-its options. Random-choice picks a shared question for that step, so all
+its options.
 participants see the same question at the same position in the plan.
 
 ## Shared shortlinks and QR codes
@@ -588,7 +587,7 @@ event. Press **Skip next** again to undo before the occurrence arrives.
 | Storage | `unzzz/db.py` | One SQLite connection + `RLock`, WAL, in-place v1→v2→v3 migration |
 | Scheduler/engine | `unzzz/engine.py` | 1 s ticker, one ring thread per event, targets, music |
 | Time math | `unzzz/schedule.py` | `zoneinfo`, weekday masks, validation |
-| Challenge types | `unzzz/challenge_types.py` | maths/text/choice/random-choice/colour/pattern/games generation and checking |
+| Challenge types | `unzzz/challenge_types.py` | maths/text/choice/colour/pattern/games generation and checking |
 | Question CSV | `unzzz/question_csv.py` | multiple-choice CSV import and answer-letter validation |
 | Backup | `unzzz/backup.py` | ZIP export, validation and staged restore |
 | Auth | `unzzz/auth.py` | PBKDF2-SHA256, hashed sessions, throttle |

@@ -905,6 +905,7 @@
     [/^(\d+) apples — checking…$/, ["{1} 个苹果 — 正在检查…", "{1} 個のリンゴ — 確認中…", "{1} pommes — vérification…", "{1} Äpfel — wird geprüft…"]],
     [/^(\d+) moles — checking…$/, ["{1} 只地鼠 — 正在检查…", "{1} 匹のモグラ — 確認中…", "{1} taupes — vérification…", "{1} Maulwürfe — wird geprüft…"]],
     [/^(\d+) gaps — checking…$/, ["{1} 个缺口 — 正在检查…", "{1} 個の隙間 — 確認中…", "{1} espaces — vérification…", "{1} Lücken — wird geprüft…"]],
+    [/^Not right — the correct answer is “(.+)”\. Next question in 2 seconds…$/, ["不对 — 正确答案是“{1}”。2 秒后给出新题…", "不正解 — 正しい答えは「{1}」です。2 秒後に新しい問題を出します…", "Incorrect — la bonne réponse est « {1} ». Nouvelle question dans 2 secondes…", "Falsch — die richtige Antwort ist „{1}“. Neue Frage in 2 Sekunden…"]],
   ];
 
   const SKIP = [

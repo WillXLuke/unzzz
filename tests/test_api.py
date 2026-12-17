@@ -984,6 +984,7 @@ class TypedChallengeTests(ApiBase):
         )
         wrong = self.fx.answer(ch["token"], "Green")
         self.assertEqual(wrong["status"], "wrong")
+        self.assertEqual(wrong["correct_answer"], "Blue")
         correct = self.fx.answer(ch["token"], "Blue")
         self.assertEqual(correct["status"], "correct")
         self.assertTrue(correct["all_done"])

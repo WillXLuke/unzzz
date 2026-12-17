@@ -7,6 +7,7 @@
   const token = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
   const S = {
     data: null, offset: 0, timer: null, submitting: false,
+    revealUntil: 0,
     gameTimers: [], gameTimeouts: [], gameFrames: new Set(),
     selection: { choice: null, color: null, cells: new Set() },
   };
@@ -2079,6 +2080,14 @@
       if (initial) showError(body?.error || "This shortlink is not valid.");
       return;
     }
+    if (
+      S.revealUntil > Date.now()
+      && body.challenge.state === "ringing"
+      && !body.challenge.answered
+    ) {
+      S.offset = body.challenge.server_time - Date.now() / 1000;
+      return;
+    }
     const prev = S.data;
     S.data = body.challenge;
     applyTheme(S.data.ui_theme);
@@ -2112,7 +2121,7 @@
 
   async function submitAnswer(event) {
     event.preventDefault();
-    if (S.submitting || !S.data) return;
+    if (S.submitting || !S.data || S.revealUntil > Date.now()) return;
     const data = S.data;
     const type = data.challenge_type || (data.answer_type === "text" ? "text" : "math");
     const feedback = $("#feedback");
@@ -2229,8 +2238,46 @@
         feedback.className = "feedback bad";
         return;
       }
-      S.data = body.answer;
-      S.offset = body.answer.server_time - Date.now() / 1000;
+      const nextData = body.answer;
+      if (
+        body.status === "wrong"
+        && (type === "choice" || type === "random_choice")
+        && typeof body.correct_answer === "string"
+      ) {
+        S.revealUntil = Date.now() + 2000;
+        const nextOffset = nextData.server_time - Date.now() / 1000;
+        $$(".choice-option").forEach((el) => {
+          el.disabled = true;
+          if (el.dataset.choice === body.correct_answer) {
+            el.classList.add("correct-answer");
+          } else if (S.selection.choice && el.dataset.choice === S.selection.choice) {
+            el.classList.add("wrong-answer");
+          }
+        });
+        const q = $("#question");
+        if (q) {
+          q.classList.add("shake");
+          setTimeout(() => q.classList.remove("shake"), 400);
+        }
+        if (feedback) {
+          feedback.textContent = `Not right — the correct answer is “${body.correct_answer}”. Next question in 2 seconds…`;
+          feedback.className = "feedback bad";
+        }
+        if (button) {
+          button.disabled = true;
+          button.textContent = "Next question…";
+        }
+        setTimeout(() => {
+          S.data = nextData;
+          S.offset = nextOffset;
+          S.revealUntil = 0;
+          resetSelection();
+          render();
+        }, 2000);
+        return;
+      }
+      S.data = nextData;
+      S.offset = nextData.server_time - Date.now() / 1000;
       if (body.status === "wrong") {
         resetSelection();
         render();
@@ -2270,7 +2317,15 @@
     } finally {
       S.submitting = false;
       const btn = $("#answer-btn");
-      if (btn) { btn.disabled = false; btn.textContent = "Answer"; }
+      if (btn) {
+        if (S.revealUntil > Date.now()) {
+          btn.disabled = true;
+          btn.textContent = "Next question…";
+        } else {
+          btn.disabled = false;
+          btn.textContent = "Answer";
+        }
+      }
     }
   }
 

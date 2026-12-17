@@ -193,7 +193,7 @@
     $("#screen-auth").hidden = false;
     $("#login-form").hidden = mode !== "login";
     $("#setup-form").hidden = mode !== "setup";
-    $("#auth-version").textContent = "2.6.0";
+    $("#auth-version").textContent = "2.6.1";
     $("#login-error").textContent = "";
     $("#setup-error").textContent = "";
     setTimeout(() => {
@@ -337,7 +337,6 @@
     ["math", "Generated maths"],
     ["text", "Text question"],
     ["choice", "Multiple choice"],
-    ["random_choice", "Random multiple choice"],
     ["color", "Colour match"],
     ["pattern", "Pattern paint"],
     ["hold", "Button hold"],
@@ -415,6 +414,7 @@
       type = "pattern";
       legacy = Number(match[1]);
     }
+    if (type === "random_choice") type = "choice";
     if (!paramConfig(type)) return { type };
     const value = raw.param ?? raw.size ?? legacy;
     return { type, param: defaultParam(type, value) };
@@ -1259,7 +1259,7 @@
 
   const PREVIEW_TYPES = [
     ["math", "Generated maths"], ["text", "Text question"],
-    ["choice", "Multiple choice"], ["random_choice", "Random multiple choice"],
+    ["choice", "Multiple choice"],
     ["color", "Colour match"], ["pattern", "Pattern paint"],
     ["hold", "Button hold"], ["typing", "Typing test"], ["dice", "Roll dice"],
     ["game2048", "2048"], ["snake", "Snake"], ["whac", "Whac-A-Mole"],

@@ -1074,6 +1074,7 @@ class Engine:
                         "answer": self._answer_state(event, challenge),
                         "message": "Not the target. Roll again — the target stays the same.",
                     }
+                correct_answer = challenge["answer"]
                 spec = self._next_question_for_challenge(event, challenge)
                 self.store.wrong_challenge_answer(
                     challenge["id"],
@@ -1086,11 +1087,14 @@ class Engine:
                 )
                 challenge = self.store.get_challenge_by_token(token) or challenge
                 event = self.store.get_event(event["id"]) or event
-                return {
+                response = {
                     "status": "wrong",
                     "answer": self._answer_state(event, challenge),
                     "message": "Not right. Here is a new question.",
                 }
+                if ctype in ("choice", "random_choice"):
+                    response["correct_answer"] = correct_answer
+                return response
             challenge = self.store.get_challenge_by_token(token) or challenge
             event = self.store.get_event(event["id"]) or event
         if all_done:
