@@ -25,6 +25,7 @@ from .schedule import (
     load_timezone,
     next_occurrence,
     now_local,
+    normalize_text_answer,
     parse_answer,
     validate_challenge_param,
 )
@@ -40,6 +41,12 @@ LINK_RETENTION_MAX = 1440
 PUBLIC_LINK_TTL = 6 * 3600       # public link lifetime after stop/disable
 UI_THEMES = ("green", "red", "yellow", "blue", "violet")
 UI_THEME_CHOICES = UI_THEMES + ("daily",)
+FALLBACK_CHALLENGE_TYPES = (
+    "math", "color", "pattern", "hold", "typing", "dice", "game2048",
+    "snake", "whac", "dino", "simon", "tileflip", "stroop", "schulte",
+    "lightsout", "minisudoku", "slidepuzzle", "breakout", "flappy",
+    "sortbars", "rhythm", "sliders",
+)
 
 _rng = secrets.SystemRandom()
 
@@ -508,15 +515,6 @@ class Engine:
                     if kind in ("pattern3", "pattern6", "pattern9"):
                         legacy_size = int(kind[-1])
                         kind = "pattern"
-                    pool_kind = "choice" if kind == "random_choice" else kind
-                    if kind in CUSTOM_TYPES and not any(
-                        (q.get("kind") or "text") == pool_kind for q in pool
-                    ):
-                        kind = "math"
-                        log.warning(
-                            "no %s questions left; using generated maths",
-                            pool_kind,
-                        )
                     step: dict = {"type": kind}
                     if kind == "pattern":
                         raw_size = item.get(
@@ -724,7 +722,7 @@ class Engine:
                 (q.get("kind") or "text") == pool_kind
                 for q in (pool if pool is not None else self.store.list_questions())
             ):
-                kind = "math"
+                return self._fallback_challenge_spec(difficulty)
         return generate_challenge(
             kind,
             difficulty,
@@ -733,6 +731,20 @@ class Engine:
             pattern_size=int(step.get("size", step.get("param", 3)) or 3),
             param=step.get("param"),
         )
+
+    def _fallback_challenge_spec(self, difficulty: str) -> dict:
+        kind = _rng.choice(FALLBACK_CHALLENGE_TYPES)
+        spec = generate_challenge(
+            kind, difficulty, self.store.list_questions()
+        )
+        payload = dict(spec.get("payload") or {})
+        payload["notice"] = (
+            "No questions are configured for this challenge. "
+            "A random challenge will start in 3 seconds."
+        )
+        payload["notice_seconds"] = 3
+        spec["payload"] = payload
+        return spec
 
     def _next_question_for_challenge(self, event: dict, challenge: dict) -> dict:
         kind = challenge.get("challenge_type", "math")
@@ -1028,7 +1040,51 @@ class Engine:
                 challenge["answer"],
                 raw_answer,
             )
+            correct_answer = challenge["answer"]
+            old_payload = payload_object(challenge.get("payload"))
+            partial_text = False
+            if ctype == "text":
+                partial_text = (
+                    normalize_text_answer(raw_answer)
+                    != normalize_text_answer(correct_answer)
+                )
             if correct:
+                if ctype == "choice":
+                    remaining = int(old_payload.get("choice_remaining") or 0)
+                    if remaining > 0:
+                        spec = self._next_question_for_challenge(event, challenge)
+                        total_questions = int(
+                            old_payload.get("choice_total") or remaining + 1
+                        )
+                        next_index = int(old_payload.get("choice_index") or 1) + 1
+                        payload = dict(spec.get("payload") or {})
+                        payload.update({
+                            "choice_total": total_questions,
+                            "choice_index": next_index,
+                            "choice_remaining": remaining - 1,
+                        })
+                        spec["payload"] = payload
+                        self.store.replace_challenge_question(
+                            challenge["id"],
+                            spec["question"],
+                            spec["answer"],
+                            spec.get("answer_type", "choice"),
+                            spec.get("question_id"),
+                            spec.get("challenge_type", "choice"),
+                            spec_payload(spec),
+                        )
+                        updated = (
+                            self.store.get_challenge_by_token(token) or challenge
+                        )
+                        return {
+                            "status": "correct",
+                            "all_done": False,
+                            "answer": self._answer_state(event, updated),
+                            "message": (
+                                f"Correct. Question {next_index} of "
+                                f"{total_questions}."
+                            ),
+                        }
                 required = max(1, int(event.get("challenge_count", 1)))
                 solved = int(challenge.get("solved", 0)) + 1
                 if solved >= required:
@@ -1074,8 +1130,13 @@ class Engine:
                         "answer": self._answer_state(event, challenge),
                         "message": "Not the target. Roll again — the target stays the same.",
                     }
-                correct_answer = challenge["answer"]
                 spec = self._next_question_for_challenge(event, challenge)
+                if ctype == "choice" and old_payload.get("choice_total"):
+                    payload = dict(spec.get("payload") or {})
+                    for key in ("choice_total", "choice_index", "choice_remaining"):
+                        if key in old_payload:
+                            payload[key] = old_payload[key]
+                    spec["payload"] = payload
                 self.store.wrong_challenge_answer(
                     challenge["id"],
                     spec["question"],
@@ -1092,7 +1153,7 @@ class Engine:
                     "answer": self._answer_state(event, challenge),
                     "message": "Not right. Here is a new question.",
                 }
-                if ctype in ("choice", "random_choice"):
+                if ctype in ("choice", "random_choice", "text"):
                     response["correct_answer"] = correct_answer
                 return response
             challenge = self.store.get_challenge_by_token(token) or challenge
@@ -1104,7 +1165,7 @@ class Engine:
                 "event %s completed: %s/%s answered (%s)",
                 event["id"], answered, total, reason,
             )
-        return {
+        response = {
             "status": "correct",
             "all_done": all_done,
             "answer": self._answer_state(event, challenge),
@@ -1114,6 +1175,10 @@ class Engine:
                 if required > 1 else "Correct. Waiting for the others."
             ),
         }
+        if partial_text:
+            response["partial"] = True
+            response["correct_answer"] = correct_answer
+        return response
 
     def _challenge_plan(self, event: dict, challenge: dict) -> list[dict]:
         raw = challenge.get("plan")

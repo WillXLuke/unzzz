@@ -1643,3 +1643,24 @@ body.hold-active, body.hold-active * {
   opacity: 1;
   cursor: default;
 }
+
+
+/* Keep random challenge min/max controls on a single line. */
+.form-grid.order-grid { grid-template-columns: minmax(0, 1fr) minmax(190px, 240px); }
+#random-range-field .row.compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+#random-range-field .row.compact input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 6px;
+  text-align: center;
+}
+@media (max-width: 620px) {
+  .form-grid.order-grid { grid-template-columns: 1fr; }
+}

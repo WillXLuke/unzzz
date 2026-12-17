@@ -262,8 +262,8 @@ class PerformanceAndVersionTests(unittest.TestCase):
         ):
             self.assertIn(marker, js)
         from unzzz import __version__
-        self.assertEqual(__version__, "2.6.2")
-        self.assertIn('id="auth-version">2.6.2', html)
+        self.assertEqual(__version__, "2.6.3")
+        self.assertIn('id="auth-version">2.6.3', html)
 
 
 class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
@@ -284,6 +284,11 @@ class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
         self.assertIn(".choice-option.correct-answer", css)
         self.assertIn("grid-template-rows: repeat(4, minmax(0, 1fr))", css)
         self.assertIn("Next question in 3 seconds", js)
+        self.assertIn(".plan-step[data-plan-index]", app)
+        self.assertIn("order-grid", html)
+        self.assertIn("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)", css)
+        self.assertIn("Accepted — the exact answer is", js)
+        self.assertIn("Challenge reminder", js)
         i18n = (ASSETS / "i18n.js").read_text()
         for key in (
             "Import multiple choice as a question set",

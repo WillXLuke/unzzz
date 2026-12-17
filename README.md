@@ -53,7 +53,11 @@ More screens: [shared shortlink + QR](docs/shortlink.png) ·
   from the top-right language menu. The choice is remembered per browser;
   user-written questions, choices and alarm labels are shown as entered.
 - **Question bank & question sets** — the **Challenges** tab stores individual
-  text and multiple-choice questions with 2–6 options. CSV imports become
+  text and multiple-choice questions with 2–6 options. Multiple-choice
+  challenges take a per-step **Questions** parameter (1–10), and text answers
+  pass at 80% similarity with a 3-second review of the exact answer. If a
+  choice/text challenge has no questions configured, the participant sees a
+  3-second reminder and then receives a random available challenge. CSV imports become
   managed **question sets** with name/count/rename/delete controls instead of
   dumping thousands of rows into the table; an example CET-4 vocabulary set
   (~4000 words, 4 Chinese options each) lives at `examples/cet4-choice.csv`.
@@ -195,10 +199,10 @@ Download or build the package matching the machine:
 
 ```bash
 # 64-bit PC / server
-sudo apt install ./unzzz_2.6.2_amd64.deb
+sudo apt install ./unzzz_2.6.3_amd64.deb
 
 # 64-bit Raspberry Pi OS
-sudo apt install ./unzzz_2.6.2_arm64.deb
+sudo apt install ./unzzz_2.6.3_arm64.deb
 ```
 
 The package:
@@ -215,8 +219,8 @@ both architectures from a checkout with:
 
 ```bash
 ./packaging/build-deb.sh
-# dist/unzzz_2.6.2_amd64.deb
-# dist/unzzz_2.6.2_arm64.deb
+# dist/unzzz_2.6.3_amd64.deb
+# dist/unzzz_2.6.3_arm64.deb
 ```
 
 ## Raspberry Pi install

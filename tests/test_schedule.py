@@ -198,19 +198,20 @@ class ValidationTests(unittest.TestCase):
         )
         self.assertIn("at most 6", error)
 
-    def test_custom_questions_required(self) -> None:
-        _clean, error = validate_alarm_payload(
+    def test_custom_questions_can_be_empty_with_fallback(self) -> None:
+        clean, error = validate_alarm_payload(
             self.base(mode="challenge", participants=[1], question_source="custom"),
             tz=self.tz,
             users=self.users,
             question_count=0,
         )
-        self.assertIn("text question", error)
+        self.assertIsNone(error)
+        self.assertEqual(clean["challenge_type"], "text")
         clean, error = validate_alarm_payload(
             self.base(mode="challenge", participants=[1], challenge_type="text"),
             tz=self.tz,
             users=self.users,
-            question_counts={"text": 2, "choice": 0},
+            question_counts={"text": 0, "choice": 0},
         )
         self.assertIsNone(error)
         self.assertEqual(clean["challenge_type"], "text")
@@ -223,7 +224,18 @@ class ValidationTests(unittest.TestCase):
             users=self.users,
             question_counts={"text": 1, "choice": 0},
         )
-        self.assertIn("multiple-choice question", error)
+        self.assertIsNone(error)
+        self.assertEqual(clean["challenge_type"], "choice")
+        clean, error = validate_alarm_payload(
+            self.base(mode="challenge", participants=[1],
+                      challenge_type="choice", challenge_plan=[
+                          {"type": "choice", "param": 11}
+                      ]),
+            tz=self.tz,
+            users=self.users,
+            question_counts={"text": 0, "choice": 0},
+        )
+        self.assertIn("between 1 and 10", error)
         for kind in ("color", "pattern", "math"):
             clean, error = validate_alarm_payload(
                 self.base(mode="challenge", participants=[1], challenge_type=kind),
@@ -283,3 +295,13 @@ class ValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TextMatchingTests(unittest.TestCase):
+    def test_text_answer_fuzzy_threshold(self) -> None:
+        from unzzz.schedule import answers_match
+        self.assertTrue(answers_match("Conversation", "Conversation", "text"))
+        self.assertTrue(answers_match("conversaton", "Conversation", "text"))
+        self.assertTrue(answers_match("convrsation", "Conversation", "text"))
+        self.assertFalse(answers_match("cat", "Conversation", "text"))
+        self.assertFalse(answers_match("", "Conversation", "text"))

@@ -348,7 +348,7 @@ def _lightsout(difficulty: str) -> dict:
     size = 3 if difficulty == "easy" else 4
     total = size * size
     board = [0] * total
-    lit = _rng.sample(range(total), _rng.randint(3, 5))
+    lit = _rng.sample(range(total), _rng.randint(5, 8))
     for cell in lit:
         board[cell] = 1
     return {
@@ -533,7 +533,18 @@ def generate_challenge(
                 q for q in pool if (q.get("kind") or "text") == kind
             ]
         if candidates:
-            return question_to_spec(_rng.choice(candidates))
+            spec = question_to_spec(_rng.choice(candidates))
+            if kind == "choice" and param is not None:
+                count = _resolve_param("choice", param, 1)
+                if count > 1:
+                    payload = dict(spec.get("payload") or {})
+                    payload.update({
+                        "choice_total": count,
+                        "choice_index": 1,
+                        "choice_remaining": count - 1,
+                    })
+                    spec["payload"] = payload
+            return spec
     if kind == "color":
         return _color(difficulty)
     if kind == "pattern":

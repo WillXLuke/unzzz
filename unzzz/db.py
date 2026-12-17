@@ -1199,6 +1199,22 @@ class Store:
             > 0
         )
 
+    def replace_challenge_question(
+        self,
+        challenge_id: int,
+        question: str,
+        answer: str,
+        answer_type: str = "choice",
+        question_id: int | None = None,
+        challenge_type: str = "choice",
+        payload: str | None = None,
+    ) -> None:
+        self._exec(
+            "UPDATE challenges SET question=?, answer=?, answer_type=?, "
+            "question_id=?, challenge_type=?, payload=? WHERE id=?",
+            (question, answer, answer_type, question_id, challenge_type, payload, challenge_id),
+        )
+
     def increment_challenge_attempts(self, challenge_id: int) -> None:
         self._exec(
             "UPDATE challenges SET attempts = attempts + 1 WHERE id=?",

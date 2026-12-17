@@ -727,6 +727,9 @@
     "Clear": ["清除", "クリア", "Effacer", "Leeren"],
     "Fill every blank cell first.": ["请先填满所有空格。", "すべての空きマスを埋めてください。", "Remplissez d'abord toutes les cases vides.", "Fülle zuerst alle leeren Felder."],
     "Finish the challenge first.": ["请先完成挑战。", "先にチャレンジを完了してください。", "Terminez d'abord le défi.", "Schließe zuerst die Herausforderung ab."],
+    "Challenge reminder": ["挑战提醒", "チャレンジの注意", "Rappel de défi", "Herausforderungshinweis"],
+    "No questions are configured — switching to an available challenge.": ["尚未配置问题 — 将切换到可用挑战。", "質問が設定されていません — 利用可能なチャレンジに切り替えます。", "Aucune question configurée — passage à un défi disponible.", "Keine Fragen konfiguriert — wechsle zu einer verfügbaren Herausforderung."],
+    "No questions are configured for this challenge. A random challenge will start in 3 seconds.": ["此挑战尚未配置问题。将在 3 秒后开始随机挑战。", "このチャレンジには質問が設定されていません。3 秒後にランダムなチャレンジを開始します。", "Aucune question n'est configurée pour ce défi. Un défi aléatoire commencera dans 3 secondes.", "Für diese Herausforderung sind keine Fragen konfiguriert. In 3 Sekunden startet eine zufällige Herausforderung."],
     "Language": ["语言", "言語", "Langue", "Sprache"],
     "Maximum challenges": ["最多挑战数", "最大チャレンジ数", "Défis maximum", "Maximale Herausforderungen"],
     "Minimum challenges": ["最少挑战数", "最小チャレンジ数", "Défis minimum", "Minimale Herausforderungen"],
@@ -933,6 +936,9 @@
     [/^(\d+) moles — checking…$/, ["{1} 只地鼠 — 正在检查…", "{1} 匹のモグラ — 確認中…", "{1} taupes — vérification…", "{1} Maulwürfe — wird geprüft…"]],
     [/^(\d+) gaps — checking…$/, ["{1} 个缺口 — 正在检查…", "{1} 個の隙間 — 確認中…", "{1} espaces — vérification…", "{1} Lücken — wird geprüft…"]],
     [/^Not right — the correct answer is “(.+)”\. Next question in 3 seconds…$/, ["不对 — 正确答案是“{1}”。3 秒后给出新题…", "不正解 — 正しい答えは「{1}」です。3 秒後に新しい問題を出します…", "Incorrect — la bonne réponse est « {1} ». Nouvelle question dans 3 secondes…", "Falsch — die richtige Antwort ist „{1}“. Neue Frage in 3 Sekunden…"]],
+    [/^Accepted — the exact answer is “(.+)”\. Next challenge in 3 seconds…$/, ["已通过 — 准确答案是“{1}”。3 秒后继续下一题…", "正解扱い — 正確な答えは「{1}」です。3 秒後に次の問題へ…", "Accepté — la réponse exacte est « {1} ». Défi suivant dans 3 secondes…", "Akzeptiert — die genaue Antwort ist „{1}“. Nächste Aufgabe in 3 Sekunden…"]],
+    [/^Question (\d+) of (\d+)$/, ["第 {1} / {2} 题", "問題 {1} / {2}", "Question {1} sur {2}", "Frage {1} von {2}"]],
+    [/^Starting a random challenge in (\d+) seconds…$/, ["将在 {1} 秒后开始随机挑战…", "{1} 秒後にランダムなチャレンジを開始します…", "Défi aléatoire dans {1} secondes…", "Zufällige Herausforderung startet in {1} Sekunden…"]],
   ];
 
   const SKIP = [

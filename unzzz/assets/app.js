@@ -193,7 +193,7 @@
     $("#screen-auth").hidden = false;
     $("#login-form").hidden = mode !== "login";
     $("#setup-form").hidden = mode !== "setup";
-    $("#auth-version").textContent = "2.6.2";
+    $("#auth-version").textContent = "2.6.3";
     $("#login-error").textContent = "";
     $("#setup-error").textContent = "";
     setTimeout(() => {
@@ -372,6 +372,7 @@
     simon: { label: "Length", min: 3, max: 8, step: 1, def: 5 },
     stroop: { label: "Streak", min: 3, max: 10, step: 1, def: 6 },
     schulte: { label: "Size", min: 3, max: 5, step: 1, def: 4 },
+    choice: { label: "Questions", min: 1, max: 10, step: 1, def: 1 },
   };
 
   const CHALLENGE_TYPE_HINT = {
@@ -492,7 +493,7 @@
   function syncPlanFromDom() {
     const host = $("#challenge-plan-list");
     if (!host) return;
-    $$("[data-plan-index]", host).forEach((row) => {
+    $$(".plan-step[data-plan-index]", host).forEach((row) => {
       const index = Number(row.dataset.planIndex);
       const typeSelect = row.querySelector("[data-plan-type]");
       const paramControl = row.querySelector("[data-param-control]");
@@ -924,15 +925,6 @@
       ) {
         error.textContent = "Random range must be within 1 and the challenge pool.";
         return;
-      }
-      const questionCounts = S.data?.question_counts || {};
-      for (const step of plan) {
-        if (!["text", "choice", "random_choice"].includes(step.type)) continue;
-        const poolKind = step.type === "random_choice" ? "choice" : step.type;
-        if (Number(questionCounts[poolKind] || 0) < 1) {
-          error.textContent = "Add or import a question of this type in the Challenges tab first.";
-          return;
-        }
       }
     }
     const completionMode = $("#alarm-completion").value;
@@ -2396,8 +2388,8 @@
 
     $("#alarm-challenge-count").addEventListener("input", updateChallengeOptions);
     $("#alarm-challenge-order").addEventListener("change", updateChallengeOptions);
-    $("#alarm-random-min").addEventListener("input", updateChallengeOptions);
-    $("#alarm-random-max").addEventListener("input", updateChallengeOptions);
+    $("#alarm-random-min").addEventListener("change", updateChallengeOptions);
+    $("#alarm-random-max").addEventListener("change", updateChallengeOptions);
     $("#alarm-challenge-type").addEventListener("change", () => {
       const type = $("#alarm-challenge-type").value;
       S.challengePlan = [normalizePlanItem({ type })];

@@ -231,8 +231,8 @@ class MinigameChallengeTypeTests(unittest.TestCase):
                 self.assertEqual(size, 3 if difficulty == "easy" else 4)
                 self.assertEqual(len(board), size * size)
                 self.assertTrue(any(board))
-                self.assertGreaterEqual(sum(board), 3)
-                self.assertLessEqual(sum(board), 5)
+                self.assertGreaterEqual(sum(board), 5)
+                self.assertLessEqual(sum(board), 8)
                 data = json.loads(spec["answer"])
                 self.assertEqual(data["board"], board)
                 lit = data["solution"]
@@ -447,3 +447,19 @@ class ChallengeParameterTests(unittest.TestCase):
     def test_out_of_range_parameter_falls_back_to_default(self) -> None:
         self.assertEqual(generate_challenge("snake", param=999)["payload"]["target"], 10)
         self.assertEqual(generate_challenge("pattern", pattern_size=5)["payload"]["size"], 3)
+
+
+class ChoiceSequenceTests(unittest.TestCase):
+    def test_choice_question_count_payload(self) -> None:
+        pool = [
+            {"id": 1, "question": "Q1", "answer": "A", "kind": "choice",
+             "options": json.dumps(["A", "B"])},
+            {"id": 2, "question": "Q2", "answer": "B", "kind": "choice",
+             "options": json.dumps(["A", "B"])},
+        ]
+        spec = generate_challenge("choice", "normal", pool, param=3)
+        self.assertEqual(spec["payload"]["choice_total"], 3)
+        self.assertEqual(spec["payload"]["choice_index"], 1)
+        self.assertEqual(spec["payload"]["choice_remaining"], 2)
+        single = generate_challenge("choice", "normal", pool, param=1)
+        self.assertNotIn("choice_total", single["payload"])

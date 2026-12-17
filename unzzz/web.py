@@ -1841,10 +1841,6 @@ class Handler(BaseHTTPRequestHandler):
             ]
             if not active:
                 raise ApiError(400, "Select at least one active user for this challenge alarm")
-            ctype = alarm.get("challenge_type", "math")
-            pool_kind = "choice" if ctype == "random_choice" else ctype
-            if ctype in CUSTOM_TYPES and self.app.store.count_questions(pool_kind) < 1:
-                raise ApiError(400, f"Add at least one {pool_kind} question first")
         next_fire = None
         if enable:
             next_fire = self.app.engine.next_fire_for(alarm)

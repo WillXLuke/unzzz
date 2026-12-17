@@ -7,7 +7,7 @@
   const token = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
   const S = {
     data: null, offset: 0, timer: null, submitting: false,
-    revealUntil: 0,
+    revealUntil: 0, noticeDismissed: "", noticeTimer: null,
     gameTimers: [], gameTimeouts: [], gameFrames: new Set(),
     selection: { choice: null, color: null, cells: new Set() },
   };
@@ -177,7 +177,13 @@
     const attempts = data.attempts || 0;
     const feedback = `<p class="feedback" id="feedback">${attempts ? `${attempts} wrong ${attempts === 1 ? "try" : "tries"} — here is a fresh one.` : ""}</p>`;
     if (type === "choice" && Array.isArray(payload.options) && payload.options.length) {
+      const choiceTotal = Number(payload.choice_total) || 0;
+      const choiceIndex = Number(payload.choice_index) || 0;
+      const choiceProgress = choiceTotal > 1
+        ? `<p class="muted small choice-progress">Question ${choiceIndex} of ${choiceTotal}</p>`
+        : "";
       return `<div class="question-box" id="answer-area">
+        ${choiceProgress}
         <div class="choice-grid">${payload.options.map((opt) =>
           `<button class="choice-option" type="button" data-choice="${esc(opt)}" aria-pressed="false">${esc(opt)}</button>`
         ).join("")}</div>
@@ -483,6 +489,10 @@
     const data = S.data;
     if (!data) return;
     stopChallengeTimers();
+    if (S.noticeTimer) {
+      clearTimeout(S.noticeTimer);
+      S.noticeTimer = null;
+    }
 
     if (data.state !== "ringing") {
       stopPolling();
@@ -531,6 +541,35 @@
       document.title = window.UNZZZ_I18N?.t(allDone ? "Alarm silenced · unzzz" : "Waiting for others · unzzz") || (allDone ? "Alarm silenced · unzzz" : "Waiting for others · unzzz");
       if (allDone) stopPolling();
       return;
+    }
+
+    const notice = data.payload?.notice;
+    if (notice) {
+      const noticeKey = JSON.stringify([data.question, data.payload]);
+      if (S.noticeDismissed !== noticeKey) {
+        const seconds = Math.max(1, Number(data.payload?.notice_seconds) || 3);
+        $("#content").innerHTML = `
+          <div class="challenge-result notice-page">
+            <div class="result-icon">⏳</div>
+            <h2>Challenge reminder</h2>
+            <p>${esc(notice)}</p>
+            <p class="muted small">Starting a random challenge in ${seconds} seconds…</p>
+          </div>`;
+        setHeader(
+          data.alarm_label,
+          `Wake up, ${data.user_name}.`,
+          "No questions are configured — switching to an available challenge."
+        );
+        document.title = window.UNZZZ_I18N?.t("Wake up · unzzz") || "Wake up · unzzz";
+        S.noticeTimer = setTimeout(() => {
+          S.noticeTimer = null;
+          S.noticeDismissed = noticeKey;
+          render();
+        }, seconds * 1000);
+        return;
+      }
+    } else {
+      S.noticeDismissed = "";
     }
 
     // Ringing, not answered yet.
@@ -2240,8 +2279,45 @@
       }
       const nextData = body.answer;
       if (
+        body.status === "correct"
+        && body.partial
+        && typeof body.correct_answer === "string"
+      ) {
+        S.revealUntil = Date.now() + 3000;
+        const nextOffset = nextData.server_time - Date.now() / 1000;
+        const field = $("#answer");
+        if (field) field.disabled = true;
+        if (feedback) {
+          feedback.textContent = `Accepted — the exact answer is “${body.correct_answer}”. Next challenge in 3 seconds…`;
+          feedback.className = "feedback ok";
+        }
+        if (button) {
+          button.disabled = true;
+          button.textContent = "Next question…";
+        }
+        setTimeout(() => {
+          S.data = nextData;
+          S.offset = nextOffset;
+          S.revealUntil = 0;
+          const input = $("#answer");
+          if (input) input.disabled = false;
+          resetSelection();
+          render();
+          if (!body.all_done && S.data.required > 1) {
+            const fb = $("#feedback");
+            if (fb) {
+              fb.textContent = `Correct — ${S.data.solved}/${S.data.required} challenges passed.`;
+              fb.className = "feedback ok";
+            }
+          }
+          if (body.all_done) stopPolling();
+          else startPolling();
+        }, 3000);
+        return;
+      }
+      if (
         body.status === "wrong"
-        && (type === "choice" || type === "random_choice")
+        && (type === "choice" || type === "random_choice" || type === "text")
         && typeof body.correct_answer === "string"
       ) {
         S.revealUntil = Date.now() + 3000;
@@ -2254,6 +2330,8 @@
             el.classList.add("wrong-answer");
           }
         });
+        const field = $("#answer");
+        if (field) field.disabled = true;
         const q = $("#question");
         if (q) {
           q.classList.add("shake");
@@ -2271,6 +2349,8 @@
           S.data = nextData;
           S.offset = nextOffset;
           S.revealUntil = 0;
+          const input = $("#answer");
+          if (input) input.disabled = false;
           resetSelection();
           render();
         }, 3000);

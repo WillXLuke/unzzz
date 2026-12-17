@@ -6,6 +6,7 @@ configured IANA timezone so DST transitions behave correctly.
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import secrets
@@ -49,6 +50,7 @@ CHALLENGE_PARAMS = {
     "simon": {"field": "length", "default": 5, "min": 3, "max": 8},
     "stroop": {"field": "streak", "default": 6, "min": 3, "max": 10},
     "schulte": {"field": "size", "default": 4, "min": 3, "max": 5},
+    "choice": {"field": "questions", "default": 1, "min": 1, "max": 10},
 }
 
 
@@ -292,7 +294,11 @@ def answers_match(raw: object, expected: str, answer_type: str = "number") -> bo
     if answer_type == "text":
         got = normalize_text_answer(raw)
         want = normalize_text_answer(expected)
-        return got is not None and got == want
+        if got is None or want is None:
+            return False
+        if got == want:
+            return True
+        return difflib.SequenceMatcher(None, got, want).ratio() >= 0.8
     value = parse_answer(raw)
     return value is not None and str(value) == str(expected).strip()
 
@@ -550,15 +556,6 @@ def validate_alarm_payload(
     counts = dict(question_counts or {})
     if question_count:
         counts.setdefault("text", int(question_count))
-    if enabled and mode == "challenge":
-        for step_type in plan_types(plan):
-            if step_type not in CUSTOM_TYPES:
-                continue
-            pool_kind = "choice" if step_type == "random_choice" else step_type
-            if counts.get(pool_kind, 0) < 1:
-                label = "text" if pool_kind == "text" else "multiple-choice"
-                return None, f"Add at least one {label} question before using this type"
-
     # ----------------------------------------------------------------- music
     music_id = data.get("music_id")
     if music_id in (None, "", 0, "0"):

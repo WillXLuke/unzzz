@@ -2238,3 +2238,97 @@ class ThemeSettingTests(ApiBase):
             "POST", "/api/finish-sounds/test", {"sound_id": 99999}
         )
         self.assertEqual(status, 404, data)
+
+
+class ChoiceCountAndFallbackTests(ApiBase):
+    def _raw_answer(self, challenge: dict):
+        return ChallengeParameterApiTests._raw_answer(self, challenge)
+
+    def test_choice_parameter_requires_multiple_correct_answers(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        self.fx.add_question("Q1?", "A", "choice", ["A", "B", "C", "D"])
+        self.fx.add_question("Q2?", "B", "choice", ["A", "B", "C", "D"])
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[user["id"]],
+            challenge_type="choice", challenge_count=1,
+            challenge_plan=[{"type": "choice", "param": 2}],
+            slug="choice-two",
+        )
+        self.assertEqual(alarm["challenge_plan"][0]["param"], 2)
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        _status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        payload = state["challenge"]["payload"]
+        self.assertEqual(payload["choice_total"], 2)
+        self.assertEqual(payload["choice_index"], 1)
+        self.assertEqual(payload["choice_remaining"], 1)
+        stored = self.fx.store.get_challenge_by_token(token)
+        wrong = self.fx.answer(token, "C" if stored["answer"] != "C" else "D")
+        self.assertEqual(wrong["status"], "wrong")
+        self.assertEqual(wrong["correct_answer"], stored["answer"])
+        self.assertEqual(wrong["answer"]["payload"]["choice_remaining"], 1)
+        # Answer the first question correctly; a second question appears.
+        stored = self.fx.store.get_challenge_by_token(token)
+        first = self.fx.answer(token, stored["answer"])
+        self.assertEqual(first["status"], "correct")
+        self.assertFalse(first["all_done"])
+        _status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        self.assertEqual(state["challenge"]["payload"]["choice_total"], 2)
+        self.assertEqual(state["challenge"]["payload"]["choice_index"], 2)
+        self.assertEqual(state["challenge"]["payload"]["choice_remaining"], 0)
+        self.assertEqual(state["challenge"]["solved"], 0)
+        stored = self.fx.store.get_challenge_by_token(token)
+        second = self.fx.answer(token, stored["answer"])
+        self.assertEqual(second["status"], "correct")
+        self.assertTrue(second["all_done"])
+
+    def test_empty_question_pool_shows_notice_then_random_challenge(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[user["id"]],
+            challenge_type="text", challenge_count=1, slug="no-questions",
+        )
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        _status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        challenge = state["challenge"]
+        self.assertEqual(challenge["payload"]["notice_seconds"], 3)
+        self.assertIn("No questions are configured", challenge["payload"]["notice"])
+        self.assertNotEqual(challenge["challenge_type"], "text")
+        stored = self.fx.store.get_challenge_by_token(token)
+        result = self.fx.answer(token, self._raw_answer(stored))
+        self.assertEqual(result["status"], "correct")
+        self.assertTrue(result["all_done"])
+        # Enabling a custom challenge without questions is allowed too.
+        disabled = self.fx.create_alarm(
+            label="Later", enabled=False, mode="challenge",
+            participants=[user["id"]], challenge_type="choice", slug="later-choice",
+        )
+        status, data, _ = self.fx.client.request(
+            "POST", f"/api/alarms/{disabled['id']}/toggle",
+            {"enabled": True},
+        )
+        self.assertEqual(status, 200, data)
+
+    def test_text_fuzzy_match_and_review_answer(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        self.fx.add_question(
+            "English word for 对话?", "Conversation", "text"
+        )
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[user["id"]],
+            challenge_type="text", challenge_count=1, slug="fuzzy-text",
+        )
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        wrong = self.fx.answer(token, "completely wrong")
+        self.assertEqual(wrong["status"], "wrong")
+        self.assertEqual(wrong["correct_answer"], "Conversation")
+        partial = self.fx.answer(token, "Conversaton")
+        self.assertEqual(partial["status"], "correct")
+        self.assertTrue(partial["partial"])
+        self.assertEqual(partial["correct_answer"], "Conversation")
+        self.assertTrue(partial["all_done"])
