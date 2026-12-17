@@ -7,6 +7,7 @@ and safer than a pool -- and easier on a Raspberry Pi's SD card.
 
 from __future__ import annotations
 
+import json
 import secrets
 import sqlite3
 import threading
@@ -28,6 +29,15 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS music (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    stored_name TEXT NOT NULL UNIQUE,
+    mime        TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finish_sounds (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
     stored_name TEXT NOT NULL UNIQUE,
@@ -80,6 +90,8 @@ CREATE TABLE IF NOT EXISTS alarms (
     challenge_type   TEXT NOT NULL DEFAULT 'math', -- math|text|choice|color|pattern
     skip_next        INTEGER NOT NULL DEFAULT 0,
     music_id         INTEGER REFERENCES music(id) ON DELETE SET NULL,
+    music_random     INTEGER NOT NULL DEFAULT 0,
+    music_pool       TEXT,
     calendar_id      INTEGER REFERENCES calendars(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_alarms_fire ON alarms(enabled, next_fire);
@@ -136,6 +148,7 @@ CREATE TABLE IF NOT EXISTS challenges (
     answer_type TEXT NOT NULL DEFAULT 'number',  -- number | text | choice | color | pattern
     challenge_type TEXT NOT NULL DEFAULT 'math',
     payload     TEXT,                            -- type-specific JSON
+    plan        TEXT,                            -- per-participant plan for random pools
     question_id INTEGER,
     attempts    INTEGER NOT NULL DEFAULT 0,
     solved      INTEGER NOT NULL DEFAULT 0,
@@ -167,12 +180,20 @@ CREATE TABLE IF NOT EXISTS retired_links (
     expires_at REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS question_sets (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'choice',
+    created_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS questions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     question   TEXT NOT NULL,
     answer     TEXT NOT NULL,
     kind       TEXT NOT NULL DEFAULT 'text',      -- text | choice
     options    TEXT,                              -- JSON array for choice
+    set_id     INTEGER REFERENCES question_sets(id) ON DELETE CASCADE,
     created_at REAL NOT NULL
 );
 
@@ -227,6 +248,8 @@ class Store:
             ("link_expires_at", "REAL"),
             ("skip_next", "INTEGER NOT NULL DEFAULT 0"),
             ("music_id", "INTEGER"),
+            ("music_random", "INTEGER NOT NULL DEFAULT 0"),
+            ("music_pool", "TEXT"),
             ("calendar_id", "INTEGER"),
         ]
         for name, ddl in additions:
@@ -264,6 +287,7 @@ class Store:
             ("payload", "TEXT"),
             ("solved", "INTEGER NOT NULL DEFAULT 0"),
             ("question_id", "INTEGER"),
+            ("plan", "TEXT"),
         ]:
             if name not in challenge_cols:
                 self.conn.execute(f"ALTER TABLE challenges ADD COLUMN {name} {ddl}")
@@ -274,6 +298,7 @@ class Store:
         for name, ddl in [
             ("kind", "TEXT NOT NULL DEFAULT 'text'"),
             ("options", "TEXT"),
+            ("set_id", "INTEGER REFERENCES question_sets(id) ON DELETE CASCADE"),
         ]:
             if name not in question_cols:
                 self.conn.execute(f"ALTER TABLE questions ADD COLUMN {name} {ddl}")
@@ -365,7 +390,7 @@ class Store:
                     "UPDATE alarms SET slug=? WHERE id=?", (candidate, alarm_id)
                 )
 
-        self.conn.execute("PRAGMA user_version=7")
+        self.conn.execute("PRAGMA user_version=8")
         self.conn.commit()
 
     def close(self) -> None:
@@ -495,6 +520,18 @@ class Store:
             "SELECT id, label FROM alarms WHERE music_id = ? ORDER BY id LIMIT 1",
             (music_id,),
         )
+        if alarm is None:
+            for row in self._all(
+                "SELECT id, label, music_pool FROM alarms "
+                "WHERE music_random = 1 AND music_pool IS NOT NULL"
+            ):
+                try:
+                    pool = json.loads(row.get("music_pool") or "[]")
+                except (TypeError, ValueError):
+                    continue
+                if music_id in [int(x) for x in pool if isinstance(x, (int, str))]:
+                    alarm = {"id": row["id"], "label": row["label"]}
+                    break
         event = self._one(
             "SELECT id, alarm_label FROM events WHERE music_id = ? "
             "AND state IN ('ringing','snoozed') ORDER BY id DESC LIMIT 1",
@@ -505,21 +542,122 @@ class Store:
     def delete_music(self, music_id: int) -> bool:
         return self._exec("DELETE FROM music WHERE id = ?", (music_id,)) > 0
 
+    # ------------------------------------------------------- finish sounds
+    def add_finish_sound(
+        self, name: str, stored_name: str, mime: str, size: int
+    ) -> dict:
+        with self.tx() as c:
+            cur = c.execute(
+                "INSERT INTO finish_sounds(name, stored_name, mime, size, created_at) "
+                "VALUES(?,?,?,?,?)",
+                (name, stored_name, mime, size, time.time()),
+            )
+            sound_id = int(cur.lastrowid)
+        return self.get_finish_sound(sound_id)  # type: ignore[return-value]
+
+    def list_finish_sounds(self) -> list[dict]:
+        return self._all("SELECT * FROM finish_sounds ORDER BY id DESC")
+
+    def get_finish_sound(self, sound_id: int) -> dict | None:
+        return self._one(
+            "SELECT * FROM finish_sounds WHERE id = ?", (sound_id,)
+        )
+
+    def delete_finish_sound(self, sound_id: int) -> bool:
+        return (
+            self._exec(
+                "DELETE FROM finish_sounds WHERE id = ?", (sound_id,)
+            )
+            > 0
+        )
+
     # ------------------------------------------------------------- questions
     def list_questions(self) -> list[dict]:
         return self._all("SELECT * FROM questions ORDER BY id DESC")
+
+    def list_manual_questions(self) -> list[dict]:
+        return self._all(
+            "SELECT * FROM questions WHERE set_id IS NULL ORDER BY id DESC"
+        )
+
+    def list_question_sets(self) -> list[dict]:
+        return self._all(
+            """SELECT s.*,
+                      (SELECT COUNT(*) FROM questions q WHERE q.set_id = s.id)
+                          AS question_count
+               FROM question_sets s ORDER BY s.id DESC"""
+        )
+
+    def get_question_set(self, set_id: int) -> dict | None:
+        return self._one(
+            """SELECT s.*,
+                      (SELECT COUNT(*) FROM questions q WHERE q.set_id = s.id)
+                          AS question_count
+               FROM question_sets s WHERE s.id = ?""",
+            (set_id,),
+        )
+
+    def list_questions_in_set(
+        self, set_id: int, limit: int | None = None, offset: int = 0
+    ) -> list[dict]:
+        if limit is None:
+            return self._all(
+                "SELECT * FROM questions WHERE set_id = ? ORDER BY id",
+                (set_id,),
+            )
+        return self._all(
+            "SELECT * FROM questions WHERE set_id = ? ORDER BY id LIMIT ? OFFSET ?",
+            (set_id, max(1, min(500, int(limit))), max(0, int(offset))),
+        )
+
+    def create_question_set(
+        self, name: str, kind: str, items: list[dict]
+    ) -> dict:
+        now = time.time()
+        with self.tx() as c:
+            cur = c.execute(
+                "INSERT INTO question_sets(name, kind, created_at) VALUES(?,?,?)",
+                (name, kind, now),
+            )
+            set_id = int(cur.lastrowid)
+            c.executemany(
+                "INSERT INTO questions(question, answer, kind, options, set_id, created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                [
+                    (
+                        item["question"], item["answer"], kind,
+                        json.dumps(item.get("options") or [], ensure_ascii=False),
+                        set_id, now,
+                    )
+                    for item in items
+                ],
+            )
+        return self.get_question_set(set_id)  # type: ignore[return-value]
+
+    def rename_question_set(self, set_id: int, name: str) -> dict | None:
+        self._exec(
+            "UPDATE question_sets SET name = ? WHERE id = ?", (name, set_id)
+        )
+        return self.get_question_set(set_id)
+
+    def delete_question_set(self, set_id: int) -> bool:
+        with self.tx() as c:
+            c.execute("DELETE FROM questions WHERE set_id = ?", (set_id,))
+            cur = c.execute("DELETE FROM question_sets WHERE id = ?", (set_id,))
+            return cur.rowcount > 0
 
     def get_question(self, question_id: int) -> dict | None:
         return self._one("SELECT * FROM questions WHERE id = ?", (question_id,))
 
     def add_question(
-        self, question: str, answer: str, kind: str = "text", options: str | None = None
+        self, question: str, answer: str, kind: str = "text",
+        options: str | None = None, set_id: int | None = None,
     ) -> dict:
         with self.tx() as c:
             cur = c.execute(
-                "INSERT INTO questions(question, answer, kind, options, created_at) "
-                "VALUES(?,?,?,?,?)",
-                (question, answer, kind, options, time.time()),
+                "INSERT INTO questions(question, answer, kind, options, set_id, created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (question, answer, kind, options, set_id, time.time()),
             )
             question_id = int(cur.lastrowid)
         return self.get_question(question_id)  # type: ignore[return-value]
@@ -658,8 +796,8 @@ class Store:
                     created_at, slug, completion_mode, target_count, challenge_count,
                     challenge_plan, challenge_order, challenge_random_min,
                     challenge_random_max, finish_beep, muted, question_source,
-                    challenge_type, music_id, calendar_id)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    challenge_type, music_id, music_random, music_pool, calendar_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     a["label"], a["time"], a["days_mask"], a["once_date"],
                     1 if a["enabled"] else 0, a["mode"], a["difficulty"],
@@ -674,7 +812,8 @@ class Store:
                     1 if a.get("finish_beep") else 0,
                     1 if a.get("muted") else 0,
                     a.get("question_source", "auto"), a.get("challenge_type", "math"),
-                    a.get("music_id"), a.get("calendar_id"),
+                    a.get("music_id"), 1 if a.get("music_random") else 0,
+                    a.get("music_pool"), a.get("calendar_id"),
                 ),
             )
             alarm_id = int(cur.lastrowid)
@@ -690,7 +829,7 @@ class Store:
                    target_count=?, challenge_count=?, challenge_plan=?,
                    challenge_order=?, challenge_random_min=?, challenge_random_max=?,
                    finish_beep=?, muted=?, question_source=?, challenge_type=?,
-                   music_id=?, calendar_id=? WHERE id=?""",
+                   music_id=?, music_random=?, music_pool=?, calendar_id=? WHERE id=?""",
                 (
                     a["label"], a["time"], a["days_mask"], a["once_date"],
                     1 if a["enabled"] else 0, a["mode"], a["difficulty"],
@@ -705,7 +844,8 @@ class Store:
                     1 if a.get("finish_beep") else 0,
                     1 if a.get("muted") else 0,
                     a.get("question_source", "auto"), a.get("challenge_type", "math"),
-                    a.get("music_id"), a.get("calendar_id"), alarm_id,
+                    a.get("music_id"), 1 if a.get("music_random") else 0,
+                    a.get("music_pool"), a.get("calendar_id"), alarm_id,
                 ),
             )
             self._set_participants(c, alarm_id, a.get("participants") or [])
@@ -990,15 +1130,16 @@ class Store:
         question_id: int | None = None,
         challenge_type: str = "math",
         payload: str | None = None,
+        plan: str | None = None,
     ) -> None:
         self._exec(
             """INSERT INTO challenges
                (event_id, user_id, user_name, token, question, answer,
-                answer_type, challenge_type, payload, question_id, created_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                answer_type, challenge_type, payload, plan, question_id, created_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 event_id, user_id, user_name, token, question, answer,
-                answer_type, challenge_type, payload, question_id, time.time(),
+                answer_type, challenge_type, payload, plan, question_id, time.time(),
             ),
         )
 

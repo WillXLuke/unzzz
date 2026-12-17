@@ -27,32 +27,48 @@ More screens: [shared shortlink + QR](docs/shortlink.png) ·
   is not limited to six). Each selected user gets a private shortlink and a
   challenge. The alarm stops when **everyone selected** answers, or when a
   fixed number of correct answers is reached.
-- **Thirteen challenge types** — generated maths, text answer, multiple choice,
+- **Twenty-five challenge types** — generated maths, text answer, multiple choice,
   random multiple choice, colour match, pattern paint (3×3, 6×6 or 9×9), a
   five-second button hold, an exact typing test, a five-try dice roll, 2048,
-  Snake (10 apples), Whac-A-Mole (10 hits) and Dino run (15 jumps).
+  Snake (10 apples), Whac-A-Mole (10 hits), Dino run (15 jumps), plus memory
+  and focus games (Simon Says, tile flip pairs, Stroop colour test), logic
+  puzzles (Schulte number grid, Lights Out, 4×4 mini Sudoku, sliding puzzle),
+  arcade games (brick breaker, Flappy tap), tap-to-swap bar sorting, rhythm
+  tapping and an RGB slider mixer. All work with touch controls on phones.
 - **Ordered challenge plans** — when a person has to pass more than one
   challenge, choose a different type for each step and reorder them with
   ↑ / ↓ arrows. Every selected person follows the same order.
-- **Random challenge plans** — switch the order to **Random** and choose a
-  min/max count. Each ring samples that many entries from the plan and
-  shuffles them; everyone in that ring gets the same randomized sequence.
+- **Random challenge plans** — switch the order to **Random**, build a pool
+  of challenge entries, and choose a min/max count. Each person is randomly
+  assigned that many challenges from the pool (honouring each entry's target
+  or size parameter), so different people can receive different sequences.
+- **Random alarm music** — tick **Random music from selected tracks** to pick
+  one track per ring from the chosen music pool.
+- **Adjustable challenge parameters** — target counts for 2048, Snake,
+  Whac-A-Mole, Dino run, Brick breaker and Flappy tap, plus size/length/streak
+  settings for Pattern paint, Simon Says, Tile flip, Stroop test and Schulte
+  grid are set per step in the alarm editor. Pattern paint is one adjustable
+  type (3×3 / 6×6 / 9×9) instead of three separate plan entries.
 - **Five UI languages** — English, 中文, 日本語, Français and Deutsch, selected
   from the top-right language menu. The choice is remembered per browser;
   user-written questions, choices and alarm labels are shown as entered.
-- **Question bank** — the **Challenges** tab stores text questions and
-  multiple-choice questions with 2–6 options. Options can be added, edited or
-  removed individually in the panel. Text answers ignore case and extra
-  whitespace; choice answers must match an option.
+- **Question bank & question sets** — the **Challenges** tab stores individual
+  text and multiple-choice questions with 2–6 options. CSV imports become
+  managed **question sets** with name/count/rename/delete controls instead of
+  dumping thousands of rows into the table; an example CET-4 vocabulary set
+  (~4000 words, 4 Chinese options each) lives at `examples/cet4-choice.csv`.
+  Text answers ignore case and extra whitespace; choice answers must match an
+  option.
 - **Skip the next ring** — every alarm card has **Skip next**. The next
   scheduled occurrence is recorded as *skipped* and beyond it the normal
   schedule continues. Press **Undo skip** to cancel.
 - **Single vs. multi-person** — a challenge with one selected user can be
   snoozed; a challenge with several users cannot. Standard alarms always snooze.
-- **Shared alarm shortlink + QR** — every alarm gets a public, human-readable
-  URL such as `http://192.168.5.19:8888/alarmmorning`. Challenge links let a
-  person pick their name and answer; standard links expose Stop and Snooze.
-  The panel renders a QR code for each link.
+- **Shared alarm shortlink + QR** — every alarm (standard and challenge) gets
+  a public, human-readable URL such as `http://192.168.5.19:8888/alarmmorning`.
+  Challenge links let a person pick their name and answer; standard links show
+  a hold-to-stop button while ringing (the panel itself does not stop a
+  ringing standard alarm). The panel renders a QR code for each link.
 - **Links tab** — manage every enabled alarm link in one place, with **Modify**,
   **QR** and **Open link** actions. Change the slug or expiration per link.
   Expiration defaults to **six hours after the alarm is disabled or removed**;
@@ -67,9 +83,11 @@ More screens: [shared shortlink + QR](docs/shortlink.png) ·
   selected output device.
 - **Muted alarms** — a muted alarm still rings in the UI and keeps its
   challenge/link controls, but plays no audio or music.
-- **Finish beep** — enable a completion chime per alarm. When a person passes
-  their final challenge, unzzz plays the selected finish beep. The sound is
-  chosen in **Music → Finish beep** (any uploaded track or the built-in chime).
+- **Finish sounds** — enable a completion chime per alarm. When a person passes
+  their final challenge, unzzz briefly plays the selected finish sound. Finish
+  sounds are uploaded separately from alarm music in **Music → Finish sounds**
+  and never include music tracks; the built-in rising chime is always
+  available.
 - **Challenge previews** — the Challenges tab lists every type with a **Play**
   button. Previews are private and never appear in logs.
 - **One identity per IP per ring** — when an IP completes a person's full
@@ -177,10 +195,10 @@ Download or build the package matching the machine:
 
 ```bash
 # 64-bit PC / server
-sudo apt install ./unzzz_2.5.2_amd64.deb
+sudo apt install ./unzzz_2.6.0_amd64.deb
 
 # 64-bit Raspberry Pi OS
-sudo apt install ./unzzz_2.5.2_arm64.deb
+sudo apt install ./unzzz_2.6.0_arm64.deb
 ```
 
 The package:
@@ -197,8 +215,8 @@ both architectures from a checkout with:
 
 ```bash
 ./packaging/build-deb.sh
-# dist/unzzz_2.5.2_amd64.deb
-# dist/unzzz_2.5.2_arm64.deb
+# dist/unzzz_2.6.0_amd64.deb
+# dist/unzzz_2.6.0_arm64.deb
 ```
 
 ## Raspberry Pi install

@@ -1174,12 +1174,48 @@ class QuestionImportTests(ApiBase):
         )
         self.assertEqual(status, 201, data)
         self.assertEqual(data["imported"], 2)
+        question_set = data["question_set"]
+        self.assertEqual(question_set["question_count"], 2)
+        self.assertEqual(question_set["kind"], "choice")
         state = self.fx.state()
-        self.assertEqual(len(state["questions"]), 2)
-        imported = next(q for q in state["questions"] if q["question"].startswith("Which"))
+        self.assertEqual(len(state["questions"]), 0)
+        self.assertEqual(len(state["question_sets"]), 1)
+        self.assertEqual(state["question_counts"]["choice"], 2)
+        status, listing, _ = self.fx.client.request(
+            "GET", f"/api/question-sets/{question_set['id']}/questions"
+        )
+        self.assertEqual(status, 200, listing)
+        imported = next(
+            q for q in listing["questions"] if q["question"].startswith("Which")
+        )
         self.assertEqual(imported["kind"], "choice")
         self.assertEqual(imported["options"], ["Red", "Green", "Blue", "Yellow"])
         self.assertEqual(imported["answer"], "Green")
+        # Imported question sets are available to challenge alarms.
+        self.fx.add_user("Ada")
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[1], challenge_type="choice",
+            slug="set-alarm",
+        )
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        _s, challenge_state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        self.assertEqual(challenge_state["challenge"]["challenge_type"], "choice")
+        stored = self.fx.store.get_challenge_by_token(token)
+        result = self.fx.answer(token, stored["answer"])
+        self.assertTrue(result["all_done"])
+        # Rename and delete the set.
+        status, renamed, _ = self.fx.client.request(
+            "PUT", f"/api/question-sets/{question_set['id']}",
+            {"name": "Colours"},
+        )
+        self.assertEqual(status, 200, renamed)
+        self.assertEqual(renamed["question_set"]["name"], "Colours")
+        status, _data, _ = self.fx.client.request(
+            "DELETE", f"/api/question-sets/{question_set['id']}"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.fx.store.count_questions(), 0)
 
     def test_import_rejects_bad_answer(self) -> None:
         self.fx.setup_admin()
@@ -1576,6 +1612,80 @@ class NewChallengeTypeApiTests(ApiBase):
         self.assertTrue(result["all_done"])
 
 
+class MinigameChallengeApiTests(ApiBase):
+    def _raw_answer(self, challenge: dict):
+        ctype = challenge["challenge_type"]
+        if ctype in ("tileflip", "breakout", "flappy"):
+            return challenge["answer"]
+        data = json.loads(challenge["answer"])
+        if ctype == "lightsout":
+            return data["solution"]
+        if ctype == "rhythm":
+            return data["beats"]
+        if ctype == "sliders":
+            return data["target"]
+        return data
+
+    def test_every_minigame_generates_and_completes(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        kinds = (
+            "simon", "tileflip", "stroop", "schulte", "lightsout",
+            "minisudoku", "slidepuzzle", "breakout", "flappy",
+            "sortbars", "rhythm", "sliders",
+        )
+        for kind in kinds:
+            alarm = self.fx.create_alarm(
+                mode="challenge", participants=[user["id"]],
+                challenge_type=kind, slug=f"mini-{kind}",
+            )
+            event = self.fx.ring(alarm["id"])
+            token = event["challenges"][0]["token"]
+            status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+            self.assertEqual(status, 200, (kind, state))
+            challenge = state["challenge"]
+            self.assertEqual(challenge["challenge_type"], kind)
+            stored = self.fx.store.get_challenge_by_token(token)
+            self.assertEqual(challenge["payload"], json.loads(stored["payload"]))
+            raw = self._raw_answer(stored)
+            result = self.fx.answer(token, raw)
+            self.assertEqual(result["status"], "correct", (kind, result))
+            self.assertTrue(result["all_done"], kind)
+
+    def test_minigame_wrong_answer_rotates_question(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[user["id"]],
+            challenge_type="simon", slug="mini-wrong",
+        )
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        result = self.fx.answer(token, [9, 9, 9, 9, 9])
+        self.assertEqual(result["status"], "wrong")
+        stored = self.fx.store.get_challenge_by_token(token)
+        sequence = json.loads(stored["payload"])["sequence"]
+        correct = self.fx.answer(token, sequence)
+        self.assertEqual(correct["status"], "correct")
+        self.assertTrue(correct["all_done"])
+
+    def test_minigame_preview_is_playable(self) -> None:
+        self.fx.setup_admin()
+        for kind in ("lightsout", "rhythm", "sliders", "minisudoku"):
+            status, data, _ = self.fx.client.request(
+                "POST", "/api/challenges/preview", {"type": kind}
+            )
+            self.assertEqual(status, 201, (kind, data))
+            token = data["url"].rsplit("/", 1)[-1]
+            status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+            self.assertEqual(status, 200, (kind, state))
+            self.assertEqual(state["challenge"]["challenge_type"], kind)
+            stored = self.fx.store.get_challenge_by_token(token)
+            result = self.fx.answer(token, self._raw_answer(stored))
+            self.assertEqual(result["status"], "correct", (kind, result))
+            self.assertTrue(result["all_done"])
+
+
 class AlarmEditRegressionTests(ApiBase):
     def test_editing_enabled_alarm_returns_200(self) -> None:
         self.fx.setup_admin()
@@ -1709,3 +1819,421 @@ class FinishBeepApiTests(ApiBase):
             "POST", "/api/music/finish-beep", {"music_id": None}
         )
         self.assertEqual(status, 200, data)
+
+
+class ChallengeParameterApiTests(ApiBase):
+    def _raw_answer(self, challenge: dict):
+        ctype = challenge["challenge_type"]
+        answer = challenge["answer"]
+        payload = json.loads(challenge["payload"] or "{}")
+        if ctype in ("math", "dice"):
+            return str(answer)
+        if ctype in ("text", "choice", "color"):
+            return answer
+        if ctype == "typing":
+            return payload.get("phrase") or answer
+        if ctype == "hold":
+            return "held"
+        if ctype in (
+            "game2048", "snake", "whac", "dino", "tileflip", "breakout", "flappy",
+        ):
+            return str(answer)
+        data = json.loads(answer)
+        if ctype == "lightsout":
+            return data["solution"]
+        if ctype == "rhythm":
+            return data["beats"]
+        if ctype == "sliders":
+            return data["target"]
+        if ctype in ("pattern", "simon", "schulte", "minisudoku", "slidepuzzle", "sortbars"):
+            return data
+        if ctype == "stroop":
+            return data
+        return answer
+
+    def test_plan_parameters_apply_to_generated_challenges(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[user["id"]],
+            challenge_count=2, challenge_type="snake",
+            challenge_plan=[
+                {"type": "snake", "param": 25},
+                {"type": "pattern", "param": 6},
+            ],
+            slug="param-plan",
+        )
+        self.assertEqual(alarm["challenge_plan"][0]["param"], 25)
+        self.assertEqual(alarm["challenge_plan"][1]["size"], 6)
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        _status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        self.assertEqual(state["challenge"]["challenge_type"], "snake")
+        self.assertEqual(state["challenge"]["payload"]["target"], 25)
+        # A wrong target is rejected and the target stays fixed.
+        status, data, _ = self.fx.client.request(
+            "POST", f"/api/s/{token}/answer", {"answer": "0"}
+        )
+        self.assertEqual(status, 400, data)
+        stored = self.fx.store.get_challenge_by_token(token)
+        self.assertEqual(json.loads(stored["payload"])["target"], 25)
+        result = self.fx.answer(token, "25")
+        self.assertEqual(result["status"], "correct")
+        _status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        self.assertEqual(state["challenge"]["challenge_type"], "pattern")
+        self.assertEqual(state["challenge"]["payload"]["size"], 6)
+        stored = self.fx.store.get_challenge_by_token(token)
+        result = self.fx.answer(token, json.loads(stored["answer"]))
+        self.assertTrue(result["all_done"])
+
+    def test_2048_custom_target(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[user["id"]],
+            challenge_type="game2048", challenge_count=1,
+            challenge_plan=[{"type": "game2048", "param": 256}],
+            slug="2048-256",
+        )
+        self.assertEqual(alarm["challenge_plan"][0]["param"], 256)
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        status, data, _ = self.fx.client.request(
+            "POST", f"/api/s/{token}/answer", {"answer": "128"}
+        )
+        self.assertEqual(status, 400, data)
+        self.assertIn("256", data["error"])
+        result = self.fx.answer(token, "256")
+        self.assertEqual(result["status"], "correct")
+        self.assertTrue(result["all_done"])
+
+    def test_parameter_validation(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        for plan in (
+            [{"type": "snake", "param": 999}],
+            [{"type": "pattern", "param": 5}],
+            [{"type": "game2048", "param": 100}],
+        ):
+            status, data, _ = self.fx.client.request(
+                "POST", "/api/alarms",
+                {"label": "Bad param", "time": "07:30", "days": [1],
+                 "mode": "challenge", "participants": [user["id"]],
+                 "challenge_type": plan[0]["type"], "challenge_count": 1,
+                 "challenge_plan": plan, "slug": f"bad-param-{plan[0]['type']}"},
+            )
+            self.assertEqual(status, 400, (plan, data))
+
+
+class RandomPoolChallengeTests(ApiBase):
+    def _raw_answer(self, challenge: dict):
+        return ChallengeParameterApiTests._raw_answer(self, challenge)
+
+    def test_random_pool_per_person_sampling(self) -> None:
+        self.fx.setup_admin()
+        self.fx.add_user("Ada")
+        self.fx.add_user("Bob")
+        pool = [
+            {"type": "math"}, {"type": "color"}, {"type": "hold"},
+            {"type": "dice"}, {"type": "typing"},
+            {"type": "pattern", "param": 6}, {"type": "snake", "param": 15},
+            {"type": "flappy", "param": 5}, {"type": "sortbars"},
+            {"type": "sliders"},
+        ]
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[1, 2], challenge_count=5,
+            challenge_type="math", challenge_plan=pool,
+            challenge_order="random", challenge_random_min=5,
+            challenge_random_max=5, slug="random-pool",
+        )
+        self.assertEqual(len(alarm["challenge_plan"]), 10)
+        event = self.fx.ring(alarm["id"])
+        self.assertEqual(event["challenge_count"], 5)
+        self.assertEqual(len(event["challenge_plan"]), 5)
+        state = self.fx.state()["active_events"][0]
+        tokens = [ch["token"] for ch in state["challenges"]]
+        self.assertEqual(len(tokens), 2)
+        pool_types = {step["type"] for step in pool}
+        plans = []
+        for token in tokens:
+            stored = self.fx.store.get_challenge_by_token(token)
+            plan = json.loads(stored["plan"])
+            self.assertEqual(len(plan), 5)
+            self.assertTrue(all(step["type"] in pool_types for step in plan))
+            self.assertEqual(len({step["type"] for step in plan}), 5)
+            plans.append(plan)
+            status, data, _ = self.fx.client.request("GET", f"/api/s/{token}")
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["challenge"]["required"], 5)
+            self.assertEqual(data["challenge"]["challenge_plan"], plan)
+            self.assertEqual(data["challenge"]["challenge_type"], plan[0]["type"])
+        # Advance one participant and confirm the next step comes from their
+        # own sampled plan (including any parameter).
+        token = tokens[0]
+        stored = self.fx.store.get_challenge_by_token(token)
+        result = self.fx.answer(token, self._raw_answer(stored))
+        self.assertEqual(result["status"], "correct")
+        _status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        self.assertEqual(state["challenge"]["challenge_type"], plans[0][1]["type"])
+        stored = self.fx.store.get_challenge_by_token(token)
+        if plans[0][1]["type"] == "pattern":
+            self.assertEqual(json.loads(stored["payload"])["size"], 6)
+        if plans[0][1]["type"] == "snake":
+            self.assertEqual(json.loads(stored["payload"])["target"], 15)
+        # Finish all sampled steps for both people; the alarm completes when
+        # everyone has passed their own random sequence.
+        for index in range(1, 5):
+            stored = self.fx.store.get_challenge_by_token(token)
+            result = self.fx.answer(token, self._raw_answer(stored))
+            self.assertEqual(result["status"], "correct", index)
+        self.assertFalse(result["all_done"])
+        second = tokens[1]
+        for index in range(5):
+            stored = self.fx.store.get_challenge_by_token(second)
+            result = self.fx.answer(second, self._raw_answer(stored))
+            self.assertEqual(result["status"], "correct", index)
+        self.assertTrue(result["all_done"])
+
+    def test_random_pool_validation(self) -> None:
+        self.fx.setup_admin()
+        user = self.fx.add_user("Ada")
+        pool = [{"type": "math"}, {"type": "color"}]
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/alarms",
+            {"label": "Bad pool", "time": "07:30", "days": [1],
+             "mode": "challenge", "participants": [user["id"]],
+             "challenge_count": 3, "challenge_type": "math",
+             "challenge_plan": pool, "challenge_order": "random",
+             "challenge_random_min": 1, "challenge_random_max": 3,
+             "slug": "bad-pool"},
+        )
+        self.assertEqual(status, 400, data)
+        self.assertIn("pool", data["error"].lower())
+
+
+class RandomMusicTests(ApiBase):
+    def test_random_music_pool_and_delete_protection(self) -> None:
+        self.fx.setup_admin()
+        one = self.fx.store.add_music("One", "one.wav", "audio/wav", 10)
+        two = self.fx.store.add_music("Two", "two.mp3", "audio/mpeg", 20)
+        alarm = self.fx.create_alarm(
+            music_random=True, music_ids=[one["id"], two["id"]],
+            slug="random-music",
+        )
+        self.assertTrue(alarm["music_random"])
+        self.assertEqual(sorted(alarm["music_ids"]), [one["id"], two["id"]])
+        event = self.fx.ring(alarm["id"])
+        self.assertIn(event["music_id"], (one["id"], two["id"]))
+        self.assertIn(event["music_name"], ("One", "Two"))
+        status, data, _ = self.fx.client.request(
+            "DELETE", f"/api/music/{one['id']}"
+        )
+        self.assertEqual(status, 409, data)
+        self.assertIn("still used", data["error"])
+        self.fx.client.request(
+            "POST", f"/api/events/{event['id']}/stop", {"force": False}
+        )
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/alarms",
+            {"label": "Empty random", "time": "07:30", "days": [1],
+             "music_random": True, "music_ids": [], "slug": "empty-random-music"},
+        )
+        self.assertEqual(status, 400, data)
+
+    def test_fixed_music_still_works(self) -> None:
+        self.fx.setup_admin()
+        one = self.fx.store.add_music("One", "one.wav", "audio/wav", 10)
+        alarm = self.fx.create_alarm(music_id=one["id"], slug="fixed-music")
+        event = self.fx.ring(alarm["id"])
+        self.assertEqual(event["music_id"], one["id"])
+        self.assertEqual(event["music_name"], "One")
+
+
+class FinishSoundTests(ApiBase):
+    def test_finish_sounds_are_separate_from_music(self) -> None:
+        self.fx.setup_admin()
+        wav = self.fx.tmp / "ding.wav"
+        build_beep(wav)
+        raw = wav.read_bytes()
+        # A finish sound uploads into its own collection.
+        status, body, _ = self.fx.client.request_bytes(
+            "POST", "/api/finish-sounds?name=ding.wav&display=Ding",
+            raw, "audio/wav",
+        )
+        self.assertEqual(status, 201, body)
+        sound = json.loads(body)["finish_sound"]
+        self.assertEqual(sound["name"], "Ding")
+        state = self.fx.state()
+        self.assertEqual(len(state["finish_sounds"]), 1)
+        self.assertEqual(state["music"], [])
+        # Music uploads are not valid finish beep choices.
+        status, body, _ = self.fx.client.request_bytes(
+            "POST", "/api/music?name=song.wav&display=Song", raw, "audio/wav"
+        )
+        self.assertEqual(status, 201, body)
+        music = json.loads(body)["music"]
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/music/finish-beep", {"music_id": music["id"]}
+        )
+        self.assertEqual(status, 400, data)
+        # Select the finish sound and resolve its file path.
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/finish-sounds/select", {"sound_id": sound["id"]}
+        )
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["sound_id"], sound["id"])
+        state = self.fx.state()
+        self.assertEqual(state["settings"]["finish_beep_sound_id"], str(sound["id"]))
+        stored = self.fx.store.get_finish_sound(sound["id"])
+        expected = self.fx.tmp / "finish_sounds" / stored["stored_name"]
+        self.assertTrue(expected.is_file())
+        self.assertEqual(self.fx.engine._finish_beep_path(), expected)
+        status, part, headers = self.fx.client.request_bytes(
+            "GET", f"/api/finish-sounds/{sound['id']}/file",
+            headers={"Range": "bytes=0-99"},
+        )
+        self.assertEqual(status, 206)
+        self.assertEqual(len(part), 100)
+        # Selected sound cannot be deleted until deselected.
+        status, data, _ = self.fx.client.request(
+            "DELETE", f"/api/finish-sounds/{sound['id']}"
+        )
+        self.assertEqual(status, 409, data)
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/finish-sounds/select", {"sound_id": None}
+        )
+        self.assertEqual(status, 200, data)
+        self.assertEqual(
+            self.fx.engine._finish_beep_path(),
+            self.fx.tmp / "beep_finish.wav",
+        )
+        status, _data, _ = self.fx.client.request(
+            "DELETE", f"/api/finish-sounds/{sound['id']}"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.fx.state()["finish_sounds"], [])
+
+    def test_large_csv_import_is_a_question_set(self) -> None:
+        self.fx.setup_admin()
+        lines = ["question,option a,option b,option c,option d,correct answer"]
+        for index in range(250):
+            lines.append(f"Word {index}?,One,Two,Three,Four,{(index % 4)}"
+                         .replace(",0", ",a").replace(",1", ",b")
+                         .replace(",2", ",c").replace(",3", ",d"))
+        csv = "\n".join(lines)
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/questions/import", {"csv": csv, "name": "Big set"}
+        )
+        self.assertEqual(status, 201, data)
+        self.assertEqual(data["imported"], 250)
+        self.assertEqual(data["question_set"]["name"], "Big set")
+        self.assertEqual(data["question_set"]["question_count"], 250)
+        state = self.fx.state()
+        self.assertEqual(state["questions"], [])
+        self.assertEqual(state["question_counts"]["choice"], 250)
+        self.assertEqual(len(state["question_sets"]), 1)
+
+
+class PreviewParameterTests(ApiBase):
+    def test_preview_accepts_challenge_parameters(self) -> None:
+        self.fx.setup_admin()
+        for kind, param, check in (
+            ("pattern", 6, lambda p: p["payload"]["size"] == 6),
+            ("snake", 25, lambda p: p["payload"]["target"] == 25),
+            ("game2048", 256, lambda p: p["payload"]["target"] == 256),
+        ):
+            status, data, _ = self.fx.client.request(
+                "POST", "/api/challenges/preview",
+                {"type": kind, "param": param},
+            )
+            self.assertEqual(status, 201, (kind, data))
+            token = data["url"].rsplit("/", 1)[-1]
+            status, state, _ = self.fx.client.request("GET", f"/api/s/{token}")
+            self.assertEqual(status, 200, (kind, state))
+            challenge = self.fx.store.get_challenge_by_token(token)
+            self.assertTrue(check(state["challenge"]), (kind, state))
+            self.assertEqual(
+                json.loads(challenge["payload"])["target" if kind != "pattern" else "size"],
+                param,
+            )
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/challenges/preview", {"type": "snake", "param": 999}
+        )
+        self.assertEqual(status, 400, data)
+        self.assertIn("between 5 and 50", data["error"])
+
+
+class ThemeSettingTests(ApiBase):
+    def _base_settings(self, **extra):
+        state = self.fx.state()
+        payload = {
+            "timezone": state["timezone"],
+            "base_url": "",
+            "audio_backend": "auto",
+            "audio_device": "",
+            "link_retention_minutes": 30,
+            "target_volume": 80,
+        }
+        payload.update(extra)
+        return payload
+
+    def test_fixed_theme_and_public_pages(self) -> None:
+        self.fx.setup_admin()
+        for theme in ("green", "red", "yellow", "blue", "violet"):
+            status, data, _ = self.fx.client.request(
+                "POST", "/api/settings", self._base_settings(ui_theme=theme)
+            )
+            self.assertEqual(status, 200, data)
+            state = self.fx.state()
+            self.assertEqual(state["settings"]["ui_theme"], theme)
+            self.assertEqual(state["settings"]["ui_theme_resolved"], theme)
+        self.fx.add_user("Ada")
+        alarm = self.fx.create_alarm(
+            mode="challenge", participants=[1], challenge_type="math",
+            slug="theme-check",
+        )
+        event = self.fx.ring(alarm["id"])
+        token = event["challenges"][0]["token"]
+        status, data, _ = self.fx.client.request("GET", f"/api/s/{token}")
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["challenge"]["ui_theme"], "violet")
+        status, data, _ = self.fx.client.request("GET", "/api/alarm/theme-check")
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["ui_theme"], "violet")
+
+    def test_daily_theme_changes_every_day(self) -> None:
+        self.fx.setup_admin()
+        status, _data, _ = self.fx.client.request(
+            "POST", "/api/settings",
+            self._base_settings(timezone="UTC", ui_theme="daily"),
+        )
+        self.assertEqual(status, 200)
+        state = self.fx.state()
+        self.assertEqual(state["settings"]["ui_theme"], "daily")
+        self.assertIn(state["settings"]["ui_theme_resolved"],
+                      ("green", "red", "yellow", "blue", "violet"))
+        day1 = 1_767_225_600  # 2026-01-01 00:00:00 UTC
+        a = self.fx.engine.ui_theme_info(day1)["theme"]
+        b = self.fx.engine.ui_theme_info(day1 + 86400)["theme"]
+        c = self.fx.engine.ui_theme_info(day1 + 2 * 86400)["theme"]
+        self.assertIn(a, ("green", "red", "yellow", "blue", "violet"))
+        self.assertNotEqual(a, b)
+        self.assertNotEqual(b, c)
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/settings", self._base_settings(ui_theme="pink")
+        )
+        self.assertEqual(status, 400, data)
+
+    def test_finish_beep_test_endpoint(self) -> None:
+        self.fx.setup_admin()
+        self.fx.engine.audio.mode = "custom"
+        self.fx.engine.audio.custom_argv = ["/bin/true"]
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/finish-sounds/test", {"sound_id": None}
+        )
+        self.assertEqual(status, 200, data)
+        self.assertTrue((self.fx.tmp / "beep_finish.wav").is_file())
+        status, data, _ = self.fx.client.request(
+            "POST", "/api/finish-sounds/test", {"sound_id": 99999}
+        )
+        self.assertEqual(status, 404, data)

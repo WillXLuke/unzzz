@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -87,8 +89,10 @@ class NewUIAssetTests(unittest.TestCase):
     def test_ordered_plan_and_new_challenge_controls(self) -> None:
         html = (ASSETS / "index.html").read_text()
         for marker in (
-            "challenge-plan-list", "alarm-muted", "Pattern paint 6×6",
-            "Pattern paint 9×9", "Button hold", "Typing test", "Roll dice",
+            "challenge-plan-list", "alarm-muted", "Pattern paint",
+            "Button hold", "Typing test", "Roll dice", "challenge-plan-add",
+            "single-param-host", "alarm-music-random", "alarm-music-pool",
+            "finish-sound-form", "question-sets-list",
         ):
             self.assertIn(marker, html)
         challenge = (ASSETS / "challenge.html").read_text()
@@ -109,10 +113,30 @@ class NewUIAssetTests(unittest.TestCase):
         self.assertIn("game2048-board", js)
         self.assertIn("const cells = 16", js)
         self.assertIn("gameInterval(step, 220)", js)
-        self.assertIn("game.dino.vy = -11.5", js)
+        self.assertIn("game.dino.vy = -8.4", js)
         self.assertNotIn("data-snake-dir", js)
         self.assertNotIn("dino-jump", js)
-        self.assertIn("game.obstacle.hit", js)
+        self.assertIn("obstacle.hit", js)
+        self.assertIn("game.obstacles", js)
+        self.assertIn("game.pipes", js)
+        self.assertIn("jumpHeld", js)
+        self.assertIn("releaseJump", js)
+        self.assertIn("drawDino", js)
+        self.assertIn("tileflip-card.selected", css)
+        self.assertIn(".question.long", css)
+        self.assertNotIn('style="', js)
+        for marker in (
+            "Start game", "Restart", "snake-overlay", "breakout-overlay",
+            "flappy-overlay", "sortbar-rank-", "Crashed — tap Restart.",
+        ):
+            self.assertIn(marker, js)
+        alarm_js = (ASSETS / "alarm.js").read_text()
+        self.assertIn("bindHoldStop", alarm_js)
+        self.assertIn("hold-stop", alarm_js)
+        self.assertIn("Hold to stop alarm", alarm_js)
+        self.assertIn("hold-stop", css)
+        app = (ASSETS / "app.js").read_text()
+        self.assertIn("Open the alarm link and hold the stop button", app)
         self.assertNotIn("piano-grid", js)
         self.assertIn("margin-inline: auto", css)
         i18n = (ASSETS / "i18n.js").read_text()
@@ -131,3 +155,112 @@ class NewUIAssetTests(unittest.TestCase):
         self.assertIn("audio_backend", app)
         i18n = (ASSETS / "i18n.js").read_text()
         self.assertIn("Reach the 128 tile in 2048", i18n)
+
+
+class MinigameAssetTests(unittest.TestCase):
+    def test_new_challenge_types_present_in_panel(self) -> None:
+        html = (ASSETS / "index.html").read_text()
+        app = (ASSETS / "app.js").read_text()
+        i18n = (ASSETS / "i18n.js").read_text()
+        labels = (
+            "Simon Says", "Tile flip", "Stroop test", "Schulte grid",
+            "Lights Out", "Mini Sudoku", "Sliding puzzle", "Brick breaker",
+            "Flappy tap", "Sort bars", "Rhythm tap", "Slider mix",
+        )
+        for label in labels:
+            self.assertIn(label, html, label)
+            self.assertIn(label, app, label)
+            self.assertIn(f'"{label}"', i18n, label)
+        for key in (
+            "Watch the sequence, then tap it back.",
+            "Tap the ink colour, not the word.",
+            "Turn all the lights off.",
+            "Tap each lit light to turn it off.",
+            "Slide the tiles back into order, 1 to 8.",
+            "Sort the shades from darkest to lightest.",
+            "Mix the sliders to match the target colour.",
+            "Start game",
+            "Restart",
+            "Crashed — tap Restart.",
+        ):
+            self.assertIn(f'"{key}"', i18n, key)
+
+    def test_minigame_client_controls_and_mobile_styles(self) -> None:
+        js = (ASSETS / "challenge.js").read_text()
+        css = (ASSETS / "style.css").read_text()
+        for marker in (
+            "bindSimon", "bindTileflip", "bindStroop", "bindSchulte",
+            "bindLightsout", "bindMinisudoku", "bindSlidepuzzle",
+            "bindBreakout", "bindFlappy", "bindSortbars", "bindRhythm",
+            "bindSliders", "gameTimeout", "STRUCTURED_TYPES",
+            "pointerdown", "pointermove", "setPointerCapture",
+            "simon-grid", "tileflip-grid", "stroop-word", "schulte-grid",
+            "lights-grid", "sudoku-grid", "slide-grid", "breakout-canvas",
+            "flappy-canvas", "sortbars", "rhythm-pad", "slider-r",
+        ):
+            self.assertIn(marker, js, marker)
+        for selector in (
+            ".simon-grid", ".tileflip-grid", ".stroop-options", ".schulte-grid",
+            ".lights-grid", ".sudoku-grid", ".slide-grid", ".breakout-canvas",
+            ".flappy-canvas", ".sortbars", ".rhythm-pad", ".slider-row",
+            ".game-frame", ".game-overlay", ".sortbar.mode-height.sortbar-rank-5",
+        ):
+            self.assertIn(selector, css, selector)
+        self.assertIn("touch-action: manipulation", css)
+        self.assertIn("touch-action: none", css)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_frontend_scripts_parse(self) -> None:
+        node = shutil.which("node")
+        for name in ("challenge.js", "app.js", "i18n.js", "alarm.js"):
+            result = subprocess.run(
+                [node, "--check", str(ASSETS / name)],
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, f"{name}: {result.stderr}")
+
+
+class ThemeAndPreviewAssetTests(unittest.TestCase):
+    def test_theme_and_preview_assets(self) -> None:
+        html = (ASSETS / "index.html").read_text()
+        app = (ASSETS / "app.js").read_text()
+        css = (ASSETS / "style.css").read_text()
+        challenge = (ASSETS / "challenge.js").read_text()
+        alarm = (ASSETS / "alarm.js").read_text()
+        for marker in ("setting-theme", "theme-form", "finish-beep-test"):
+            self.assertIn(marker, html, marker)
+        self.assertIn("applyTheme", app)
+        self.assertIn("ui_theme", app)
+        self.assertIn("testFinishBeep", app)
+        self.assertNotIn("Pattern paint 6×6", app)
+        self.assertNotIn("Pattern paint 9×9", app)
+        self.assertNotIn("pattern6", app)
+        self.assertNotIn("pattern9", app)
+        for theme in ("green", "red", "yellow", "blue", "violet"):
+            self.assertIn(f'html[data-theme="{theme}"]', css)
+        self.assertIn("--accent-rgb", css)
+        self.assertIn(".plan-step .plan-param", css)
+        self.assertIn("dataset.theme", challenge)
+        self.assertIn("dataset.theme", alarm)
+
+
+class PerformanceAndVersionTests(unittest.TestCase):
+    def test_challenge_selector_position_and_smooth_games(self) -> None:
+        html = (ASSETS / "index.html").read_text()
+        self.assertLess(
+            html.index('id="alarm-challenge-order"'),
+            html.index('id="single-challenge-type-field"'),
+        )
+        self.assertLess(
+            html.index('id="single-challenge-type-field"'),
+            html.index('id="challenge-plan-wrap"'),
+        )
+        js = (ASSETS / "challenge.js").read_text()
+        for marker in (
+            "requestAnimationFrame", "S.gameFrames", "cancelAnimationFrame",
+            "const tilt =", "shadowScale", "drawDino",
+        ):
+            self.assertIn(marker, js)
+        from unzzz import __version__
+        self.assertEqual(__version__, "2.6.0")
+        self.assertIn('id="auth-version">2.6.0', html)

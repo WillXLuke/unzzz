@@ -56,3 +56,21 @@ class ChoiceCsvTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExampleCsvTests(unittest.TestCase):
+    def test_cet4_example_csv(self) -> None:
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "examples" / "cet4-choice.csv"
+        self.assertTrue(path.is_file(), "examples/cet4-choice.csv is missing")
+        rows = parse_choice_csv(path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(rows), 3900)
+        self.assertLessEqual(len(rows), 4100)
+        for row in rows[:50]:
+            self.assertEqual(row["kind"], "choice")
+            self.assertEqual(len(row["options"]), 4)
+            self.assertEqual(len({o.casefold() for o in row["options"]}), 4)
+            self.assertIn(row["answer"], row["options"])
+        for row in rows[-50:]:
+            self.assertIn(row["answer"], row["options"])

@@ -6,7 +6,7 @@ import csv
 import io
 import re
 
-MAX_ROWS = 200
+MAX_ROWS = 10000
 MAX_OPTIONS = 6
 
 

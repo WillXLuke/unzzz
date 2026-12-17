@@ -40,6 +40,8 @@ class BackupTests(unittest.TestCase):
         })
         (self.data / "music").mkdir()
         (self.data / "music" / "song.mp3").write_bytes(b"music-bytes")
+        (self.data / "finish_sounds").mkdir()
+        (self.data / "finish_sounds" / "ding.wav").write_bytes(b"finish-bytes")
 
     def tearDown(self) -> None:
         self.store.close()
@@ -51,6 +53,7 @@ class BackupTests(unittest.TestCase):
             names = set(zf.namelist())
         self.assertIn("unzzz.sqlite3", names)
         self.assertIn("music/song.mp3", names)
+        self.assertIn("finish_sounds/ding.wav", names)
         self.assertIn("manifest.json", names)
 
     def test_stage_and_apply_restore(self) -> None:
@@ -67,6 +70,7 @@ class BackupTests(unittest.TestCase):
         finally:
             restored.close()
         self.assertTrue((self.data / "music" / "song.mp3").is_file())
+        self.assertTrue((self.data / "finish_sounds" / "ding.wav").is_file())
 
     def test_restore_rejects_non_zip(self) -> None:
         archive = self.data / "bad.zip"

@@ -25,9 +25,57 @@ CHALLENGE_TYPES = (
     "math", "text", "choice", "random_choice", "color", "pattern",
     "hold", "typing", "dice", "game2048",
     "snake", "whac", "dino",
+    "simon", "tileflip", "stroop", "schulte", "lightsout",
+    "minisudoku", "slidepuzzle", "breakout", "flappy", "sortbars",
+    "rhythm", "sliders",
 )
 CUSTOM_TYPES = ("text", "choice", "random_choice")
 PATTERN_SIZES = (3, 6, 9)
+MAX_CHALLENGE_POOL = 30
+
+# Adjustable per-challenge parameters.  ``field`` is the payload key for the
+# parameter (useful in views/tests); the alarm plan stores pattern sizes in
+# ``size`` (for backwards compatibility) and other parameters in ``param``.
+CHALLENGE_PARAMS = {
+    "pattern": {"field": "size", "default": 3, "options": (3, 6, 9)},
+    "game2048": {"field": "target", "default": 128,
+                 "options": (64, 128, 256, 512, 1024, 2048)},
+    "snake": {"field": "target", "default": 10, "min": 5, "max": 50},
+    "whac": {"field": "target", "default": 10, "min": 5, "max": 30},
+    "dino": {"field": "target", "default": 15, "min": 5, "max": 30},
+    "breakout": {"field": "target", "default": 16, "min": 4, "max": 16},
+    "flappy": {"field": "target", "default": 10, "min": 5, "max": 20},
+    "tileflip": {"field": "pairs", "default": 8, "min": 4, "max": 8},
+    "simon": {"field": "length", "default": 5, "min": 3, "max": 8},
+    "stroop": {"field": "streak", "default": 6, "min": 3, "max": 10},
+    "schulte": {"field": "size", "default": 4, "min": 3, "max": 5},
+}
+
+
+def validate_challenge_param(
+    kind: str, raw: object, fallback: object = None
+) -> tuple[int | None, str | None]:
+    cfg = CHALLENGE_PARAMS.get(kind)
+    if not cfg:
+        return None, None
+    if raw is None or raw == "":
+        raw = cfg["default"] if fallback is None else fallback
+    if isinstance(raw, bool):
+        return None, f"{kind} parameter must be a number"
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None, f"{kind} parameter must be a number"
+    if "options" in cfg:
+        if value not in cfg["options"]:
+            opts = ", ".join(str(v) for v in cfg["options"])
+            return None, f"{kind} parameter must be one of: {opts}"
+    else:
+        if not (cfg["min"] <= value <= cfg["max"]):
+            return None, (
+                f"{kind} parameter must be between {cfg['min']} and {cfg['max']}"
+            )
+    return value, None
 QUESTION_KINDS = ("text", "choice")
 COMPLETION_MODES = ("all", "count")
 MAX_ALARM_USERS = 6
@@ -251,40 +299,60 @@ def answers_match(raw: object, expected: str, answer_type: str = "number") -> bo
 
 # --------------------------------------------------------------- validation
 def normalize_challenge_plan(
-    raw: object, count: int, fallback_type: str, fallback_size: int = 3
+    raw: object,
+    count: int,
+    fallback_type: str,
+    fallback_size: int = 3,
+    random_order: bool = False,
 ) -> tuple[list[dict] | None, str | None]:
-    """Normalize an ordered challenge plan to [{type, size?}, ...]."""
+    """Normalize a fixed plan or random challenge pool.
+
+    Fixed plans have exactly ``count`` entries.  Random plans are a pool of
+    entries that may be longer than ``count``; engines sample from the pool.
+    Parameters are stored as ``size`` for pattern paint and ``param`` for all
+    other configurable challenge types.
+    """
     count = max(1, min(10, int(count)))
     entries: list[object]
     if isinstance(raw, list) and raw:
         entries = list(raw)
     else:
         entries = [fallback_type] * count
-    if len(entries) != count:
+    if random_order:
+        if len(entries) > MAX_CHALLENGE_POOL:
+            return None, (
+                f"The challenge pool can hold at most {MAX_CHALLENGE_POOL} challenges"
+            )
+    elif len(entries) != count:
         return None, "The challenge plan must match Challenges per person"
     plan: list[dict] = []
     for entry in entries:
-        raw_type = entry.get("type") if isinstance(entry, dict) else entry
-        raw_size = entry.get("size") if isinstance(entry, dict) else None
-        if not isinstance(raw_type, str):
+        is_dict = isinstance(entry, dict)
+        raw_type = entry.get("type") if is_dict else entry
+        raw_param = entry.get("param") if is_dict else None
+        raw_size = entry.get("size") if is_dict else None
+        if kind := (raw_type.strip().lower() if isinstance(raw_type, str) else None):
+            pass
+        else:
             return None, "Invalid challenge type in the plan"
-        kind = raw_type.strip().lower()
-        size = 3
         if kind in ("pattern3", "pattern6", "pattern9"):
-            size = int(kind[-1])
+            raw_param = int(kind[-1])
             kind = "pattern"
-        elif kind == "pattern":
-            try:
-                size = int(raw_size if raw_size is not None else fallback_size)
-            except (TypeError, ValueError):
-                return None, "Pattern size must be 3, 6 or 9"
-            if size not in PATTERN_SIZES:
-                return None, "Pattern size must be 3, 6 or 9"
+        elif kind == "pattern" and raw_param is None:
+            raw_param = raw_size if raw_size is not None else fallback_size
         if kind not in CHALLENGE_TYPES:
             return None, f"Unknown challenge type: {raw_type}"
-        item = {"type": kind}
-        if kind == "pattern":
-            item["size"] = size
+        cfg = CHALLENGE_PARAMS.get(kind)
+        item: dict = {"type": kind}
+        if cfg:
+            fallback = fallback_size if kind == "pattern" else None
+            value, err = validate_challenge_param(kind, raw_param, fallback)
+            if err:
+                return None, err
+            if kind == "pattern":
+                item["size"] = value
+            else:
+                item["param"] = value
         plan.append(item)
     return plan, None
 
@@ -452,21 +520,30 @@ def validate_alarm_payload(
         random_max = int(data.get("challenge_random_max", challenge_count))
     except (TypeError, ValueError):
         return None, "Random challenge range must be whole numbers"
-    if mode == "challenge":
-        if not (1 <= random_min <= random_max <= challenge_count):
-            return None, "Random challenge range must be within 1 and Challenges per person"
-    else:
-        challenge_order = "fixed"
-        random_min = random_max = 1
     plan = None
     if mode == "challenge":
         plan, plan_error = normalize_challenge_plan(
-            data.get("challenge_plan"), challenge_count, challenge_type, pattern_size
+            data.get("challenge_plan"),
+            challenge_count,
+            challenge_type,
+            pattern_size,
+            random_order=(challenge_order == "random"),
         )
         if plan_error:
             return None, plan_error
+        pool_limit = min(10, len(plan or []))
+        if challenge_order == "random":
+            if not (1 <= random_min <= random_max <= pool_limit):
+                return None, (
+                    "Random challenge range must be within 1 and the challenge pool"
+                )
+        else:
+            random_min = random_max = challenge_count
         challenge_type = plan[0]["type"]
-        pattern_size = plan[0].get("size", 3)
+        pattern_size = plan[0].get("size", pattern_size)
+    else:
+        challenge_order = "fixed"
+        random_min = random_max = 1
     question_source = (
         "custom" if any(t in CUSTOM_TYPES for t in plan_types(plan)) else "auto"
     )
@@ -547,6 +624,8 @@ def validate_alarm_payload(
         "finish_beep": bool(data.get("finish_beep", False)),
         "muted": bool(data.get("muted", False)),
         "music_id": music_id,
+        "music_random": bool(data.get("music_random", False)),
+        "music_pool": data.get("music_pool"),
         "slug": slug,
         "next_fire": next_fire,
     }

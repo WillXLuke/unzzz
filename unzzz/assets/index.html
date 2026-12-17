@@ -56,7 +56,7 @@
       <button class="btn primary wide" type="submit">Create password</button>
     </form>
 
-    <p class="auth-foot">unzzz v<span id="auth-version">2.5.2</span> · keep this on your local network</p>
+    <p class="auth-foot">unzzz v<span id="auth-version">2.6.0</span> · keep this on your local network</p>
   </main>
 </div>
 
@@ -202,15 +202,30 @@
       </form>
 
       <form id="question-import-form" class="panel stack" autocomplete="off">
-        <h3>Import multiple choice</h3>
-        <p class="hint">CSV format: <code>question,option a,option b,option c,option d,correct answer</code>. The answer is a letter (a–d). A header row is optional.</p>
-        <label class="field">
-          <span>CSV file</span>
-          <input id="question-csv" type="file" accept=".csv,text/csv" required>
-        </label>
+        <h3>Import multiple choice as a question set</h3>
+        <p class="hint">CSV format: <code>question,option a,option b,option c,option d,correct answer</code>. The answer is a letter (a–d). A header row is optional. Large imports stay grouped as a question set instead of filling the table below.</p>
+        <div class="form-grid">
+          <label class="field">
+            <span>Set name <em class="muted">(optional)</em></span>
+            <input id="question-set-name" maxlength="80" placeholder="e.g. CET-4 vocabulary">
+          </label>
+          <label class="field">
+            <span>CSV file</span>
+            <input id="question-csv" type="file" accept=".csv,text/csv" required>
+          </label>
+        </div>
         <p class="form-error" id="question-import-error" role="alert"></p>
-        <div class="row"><button class="btn primary" type="submit" id="question-import">Import questions</button></div>
+        <div class="row"><button class="btn primary" type="submit" id="question-import">Import question set</button></div>
       </form>
+
+      <section class="panel stack" id="question-sets-panel">
+        <h3>Question sets</h3>
+        <p class="muted small">Imported CSV collections are managed here. They are available to multiple-choice challenges without listing every question.</p>
+        <ul class="music-list" id="question-sets-list"></ul>
+        <div class="empty" id="question-sets-empty" hidden>
+          <p>No question sets yet. Import a CSV above, or try <code>examples/cet4-choice.csv</code>.</p>
+        </div>
+      </section>
 
       <div class="table-wrap question-wrap">
         <table class="history-table">
@@ -269,16 +284,40 @@
         <p>Upload a track to give an alarm its own sound.</p>
       </div>
 
+      <section class="panel stack" id="finish-sounds-panel">
+        <h3>Finish sounds</h3>
+        <p class="muted small">Short sound effects for the finish beep, kept separate from alarm music. WAV, MP3, OGG, FLAC and M4A are accepted, up to 5 MB each.</p>
+        <form id="finish-sound-form" class="inline-form" autocomplete="off">
+          <label class="field grow">
+            <span>Name <em class="muted">(optional)</em></span>
+            <input id="finish-sound-name" maxlength="60" placeholder="e.g. Short chime">
+          </label>
+          <label class="field grow">
+            <span>Sound file</span>
+            <input id="finish-sound-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.oga,.flac,.m4a,.aac,.opus" required>
+          </label>
+          <button class="btn primary" type="submit" id="finish-sound-upload">Upload finish sound</button>
+        </form>
+        <p class="form-error" id="finish-sound-error" role="alert"></p>
+        <ul class="music-list" id="finish-sounds-list"></ul>
+        <div class="empty" id="finish-sounds-empty" hidden>
+          <p>No finish sounds uploaded yet. The built-in rising chime is always available.</p>
+        </div>
+      </section>
+
       <section class="panel stack" id="finish-beep-panel">
         <h3>Finish beep</h3>
-        <p class="muted small">Played when a person completes their final challenge. Choose any uploaded track or use the built-in rising chime.</p>
+        <p class="muted small">Played briefly when a person completes their final challenge. Choose an uploaded finish sound or the built-in rising chime.</p>
         <label class="field">
           <span>Finish beep sound</span>
           <select id="finish-beep-music">
             <option value="">Built-in finish chime</option>
           </select>
         </label>
-        <div class="row"><button class="btn primary" type="button" id="finish-beep-save">Save finish beep</button></div>
+        <div class="row">
+          <button class="btn primary" type="button" id="finish-beep-save">Save finish beep</button>
+          <button class="btn ghost" type="button" id="finish-beep-test">Test on server</button>
+        </div>
         <p class="muted small" id="finish-beep-hint"></p>
       </section>
     </section>
@@ -313,6 +352,26 @@
     <section class="view" id="view-settings" hidden>
       <div class="section-head"><h2>Settings</h2></div>
       <div class="settings-grid">
+        <section class="panel">
+          <h3>Appearance</h3>
+          <p class="muted small">Choose a colour theme for the panel, challenge pages and alarm links, or let unzzz pick a different theme every day.</p>
+          <form id="theme-form" class="stack">
+            <label class="field">
+              <span>Theme</span>
+              <select id="setting-theme">
+                <option value="green">Green</option>
+                <option value="red">Red</option>
+                <option value="yellow">Yellow</option>
+                <option value="blue">Blue</option>
+                <option value="violet">Violet</option>
+                <option value="daily">Random theme every day</option>
+              </select>
+              <small class="hint">Random daily picks a new colour each day and never repeats yesterday's theme.</small>
+            </label>
+            <div class="row"><button class="btn primary" type="submit">Save theme</button></div>
+          </form>
+        </section>
+
         <section class="panel">
           <h3>Time &amp; links</h3>
           <p class="muted small">Alarms use this timezone, so daylight saving changes are handled by the server.</p>
@@ -435,7 +494,7 @@
   </main>
 
   <footer class="foot">
-    unzzz <span id="version">2.5.2</span> · <span id="tz-label">UTC</span> · <a href="/healthz">health</a>
+    unzzz <span id="version">2.6.0</span> · <span id="tz-label">UTC</span> · <a href="/healthz">health</a>
   </footer>
 
   <div id="ring-dock" class="ring-dock" role="alert" aria-live="assertive" hidden></div>
@@ -485,7 +544,7 @@
             <input type="radio" name="mode" value="standard" checked>
             <span class="mode-inner">
               <strong>Standard</strong>
-              <small>Stop or snooze from this panel.</small>
+              <small>Stop from its link with a long press; snooze here.</small>
             </span>
           </label>
           <label class="mode-card">
@@ -501,36 +560,6 @@
             <span>Who must answer? <em class="muted" id="participant-count"></em></span>
             <div class="user-picker" id="alarm-users"></div>
             <small class="hint">Pick 1–6 users. Paused users are skipped when the alarm rings.</small>
-          </div>
-          <div class="form-grid">
-            <label class="field" id="single-challenge-type-field">
-              <span>Challenge type</span>
-              <select id="alarm-challenge-type">
-                <option value="math">Generated maths</option>
-                <option value="text">Text question</option>
-                <option value="choice">Multiple choice</option>
-                <option value="random_choice">Random multiple choice</option>
-                <option value="color">Colour match</option>
-                <option value="pattern3">Pattern paint 3×3</option>
-                <option value="pattern6">Pattern paint 6×6</option>
-                <option value="pattern9">Pattern paint 9×9</option>
-                <option value="hold">Button hold</option>
-                <option value="typing">Typing test</option>
-                <option value="dice">Roll dice</option>
-                <option value="game2048">2048</option>
-                <option value="snake">Snake</option>
-                <option value="whac">Whac-A-Mole</option>
-                <option value="dino">Dino run</option>
-              </select>
-              <small class="hint" id="challenge-type-hint">Arithmetic generated per person.</small>
-            </label>
-            <label class="field">
-              <span>Finish condition</span>
-              <select id="alarm-completion">
-                <option value="all">All selected users</option>
-                <option value="count">Fixed number</option>
-              </select>
-            </label>
           </div>
           <label class="field" id="target-row" hidden>
             <span>Stop after how many correct answers?</span>
@@ -548,7 +577,7 @@
                 <option value="fixed">Fixed order</option>
                 <option value="random">Random</option>
               </select>
-              <small class="hint">Fixed follows the list below. Random picks a count and order from the list each time the alarm rings.</small>
+              <small class="hint">Fixed follows the list below. Random samples each person's challenges from the pool below.</small>
             </label>
             <label class="field" id="random-range-field" hidden>
               <span>Random count range</span>
@@ -557,29 +586,79 @@
                 <span>to</span>
                 <input id="alarm-random-max" type="number" min="1" max="10" value="1" aria-label="Maximum challenges">
               </div>
-              <small class="hint">Minimum and maximum challenges per person.</small>
+              <small class="hint">Number of challenges each person gets from the pool (for example 5 to 5).</small>
+            </label>
+          </div>
+          <div class="form-grid">
+            <label class="field" id="single-challenge-type-field">
+              <span>Challenge type</span>
+              <div class="single-challenge-row">
+                <select id="alarm-challenge-type">
+                  <option value="math">Generated maths</option>
+                  <option value="text">Text question</option>
+                  <option value="choice">Multiple choice</option>
+                  <option value="random_choice">Random multiple choice</option>
+                  <option value="color">Colour match</option>
+                  <option value="pattern">Pattern paint</option>
+                  <option value="hold">Button hold</option>
+                  <option value="typing">Typing test</option>
+                  <option value="dice">Roll dice</option>
+                  <option value="game2048">2048</option>
+                  <option value="snake">Snake</option>
+                  <option value="whac">Whac-A-Mole</option>
+                  <option value="dino">Dino run</option>
+                  <option value="simon">Simon Says</option>
+                  <option value="tileflip">Tile flip</option>
+                  <option value="stroop">Stroop test</option>
+                  <option value="schulte">Schulte grid</option>
+                  <option value="lightsout">Lights Out</option>
+                  <option value="minisudoku">Mini Sudoku</option>
+                  <option value="slidepuzzle">Sliding puzzle</option>
+                  <option value="breakout">Brick breaker</option>
+                  <option value="flappy">Flappy tap</option>
+                  <option value="sortbars">Sort bars</option>
+                  <option value="rhythm">Rhythm tap</option>
+                  <option value="sliders">Slider mix</option>
+                </select>
+                <div id="single-param-host" class="single-param-host"></div>
+              </div>
+              <small class="hint" id="challenge-type-hint">Arithmetic generated per person.</small>
+            </label>
+            <label class="field">
+              <span>Finish condition</span>
+              <select id="alarm-completion">
+                <option value="all">All selected users</option>
+                <option value="count">Fixed number</option>
+              </select>
             </label>
           </div>
           <div class="field" id="challenge-plan-wrap" hidden>
-            <span>Challenge order</span>
+            <span id="challenge-plan-title">Challenge order</span>
             <div class="challenge-plan-list" id="challenge-plan-list"></div>
-            <small class="hint">Each selected person passes these challenges from top to bottom. Use ↑ / ↓ to reorder.</small>
+            <div class="row">
+              <button class="btn ghost tiny" type="button" id="challenge-plan-add" hidden>+ Add challenge to pool</button>
+            </div>
+            <small class="hint" id="challenge-plan-hint">Each selected person passes these challenges from top to bottom. Use ↑ / ↓ to reorder.</small>
           </div>
-          <div class="form-grid">
-            <label class="field">
-              <span>Public shortlink</span>
-              <div class="input-with-button">
-                <input id="alarm-slug" maxlength="40" placeholder="alarmmorning">
-                <button class="btn ghost" type="button" id="random-slug">Random</button>
-              </div>
-              <small class="hint">3–40 characters: a-z, 0-9, - or _. Lowercase only.</small>
-            </label>
-            <label class="field">
-              <span>Preview</span>
-              <div class="slug-preview" id="slug-preview">—</div>
-              <small class="hint">A QR code appears on the alarm card after saving.</small>
-            </label>
-          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="field">
+        <legend>Public shortlink</legend>
+        <div class="form-grid">
+          <label class="field">
+            <span>Shortlink</span>
+            <div class="input-with-button">
+              <input id="alarm-slug" maxlength="40" placeholder="alarmmorning">
+              <button class="btn ghost" type="button" id="random-slug">Random</button>
+            </div>
+            <small class="hint">Works for standard and challenge alarms. 3–40 characters: a-z, 0-9, - or _.</small>
+          </label>
+          <label class="field">
+            <span>Preview</span>
+            <div class="slug-preview" id="slug-preview">—</div>
+            <small class="hint">A standard alarm stops by holding the button on this link.</small>
+          </label>
         </div>
       </fieldset>
 
@@ -594,8 +673,13 @@
           </label>
         </div>
         <label class="checkline">
+          <input id="alarm-music-random" type="checkbox">
+          <span>Random music from selected tracks</span>
+        </label>
+        <div class="music-pool" id="alarm-music-pool" hidden></div>
+        <label class="checkline">
           <input id="alarm-finish-beep" type="checkbox">
-          <span>Play finish beep when a person completes their challenge</span>
+          <span>Play finish sound effect when a person completes their challenge</span>
         </label>
         <label class="checkline">
           <input id="alarm-muted" type="checkbox">

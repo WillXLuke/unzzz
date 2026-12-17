@@ -143,3 +143,307 @@ class GameChallengesTests(unittest.TestCase):
             self.assertEqual(spec["payload"]["target"], target)
             self.assertTrue(check_answer(kind, spec["answer"], str(target)))
             self.assertFalse(check_answer(kind, spec["answer"], "0"))
+
+
+class MinigameChallengeTypeTests(unittest.TestCase):
+    def test_simon_sequence_and_check(self) -> None:
+        for difficulty, length in (("easy", 4), ("normal", 5), ("hard", 6)):
+            spec = generate_challenge("simon", difficulty)
+            payload = spec["payload"]
+            sequence = payload["sequence"]
+            self.assertEqual(spec["challenge_type"], "simon")
+            self.assertEqual(payload["grid"], 2)
+            self.assertEqual(payload["length"], length)
+            self.assertEqual(len(sequence), length)
+            self.assertTrue(all(0 <= value < 4 for value in sequence))
+            self.assertTrue(check_answer("simon", spec["answer"], sequence))
+            wrong = list(sequence)
+            wrong[0] = (wrong[0] + 1) % 4
+            self.assertFalse(check_answer("simon", spec["answer"], wrong))
+            self.assertFalse(check_answer("simon", spec["answer"], sequence[:-1]))
+            self.assertFalse(
+                check_answer("simon", spec["answer"], [str(x) for x in sequence])
+            )
+
+    def test_tileflip_cards_and_check(self) -> None:
+        spec = generate_challenge("tileflip")
+        payload = spec["payload"]
+        cards = payload["cards"]
+        self.assertEqual(spec["challenge_type"], "tileflip")
+        self.assertEqual(payload["size"], 4)
+        self.assertEqual(payload["pairs"], 8)
+        self.assertEqual(len(cards), 16)
+        self.assertEqual(len(set(cards)), 8)
+        for symbol in set(cards):
+            self.assertEqual(cards.count(symbol), 2)
+        self.assertTrue(check_answer("tileflip", spec["answer"], "8"))
+        self.assertFalse(check_answer("tileflip", spec["answer"], "7"))
+
+    def test_stroop_trials_and_map_check(self) -> None:
+        spec = generate_challenge("stroop", "normal")
+        payload = spec["payload"]
+        trials = payload["trials"]
+        self.assertEqual(payload["streak"], 6)
+        self.assertEqual(len(trials), 6)
+        expected = json.loads(spec["answer"])
+        for trial in trials:
+            self.assertNotEqual(trial["word"], trial["ink"])
+            self.assertEqual(len(trial["options"]), 4)
+            self.assertIn(trial["ink"], trial["options"])
+            self.assertEqual(len(set(trial["options"])), 4)
+            self.assertEqual(expected[trial["id"]], trial["ink"])
+        self.assertTrue(check_answer("stroop", spec["answer"], expected))
+        wrong = dict(expected)
+        first = next(iter(wrong))
+        wrong[first] = "brown" if wrong[first] != "brown" else "pink"
+        self.assertFalse(check_answer("stroop", spec["answer"], wrong))
+        missing = dict(expected)
+        missing.pop(first)
+        self.assertFalse(check_answer("stroop", spec["answer"], missing))
+        extra = dict(expected, extra="red")
+        self.assertFalse(check_answer("stroop", spec["answer"], extra))
+        self.assertFalse(check_answer("stroop", spec["answer"], "red"))
+
+    def test_schulte_grid_and_order(self) -> None:
+        for difficulty, size in (("easy", 4), ("normal", 4), ("hard", 5)):
+            spec = generate_challenge("schulte", difficulty)
+            payload = spec["payload"]
+            numbers = payload["numbers"]
+            self.assertEqual(payload["size"], size)
+            self.assertEqual(sorted(numbers), list(range(1, size * size + 1)))
+            order = json.loads(spec["answer"])
+            self.assertEqual([numbers[index] for index in order],
+                             list(range(1, size * size + 1)))
+            self.assertTrue(check_answer("schulte", spec["answer"], order))
+            swapped = list(order)
+            swapped[0], swapped[1] = swapped[1], swapped[0]
+            self.assertFalse(check_answer("schulte", spec["answer"], swapped))
+            self.assertFalse(check_answer("schulte", spec["answer"], order[:-1]))
+            self.assertFalse(check_answer("schulte", spec["answer"], []))
+
+    def test_lightsout_generated_board_is_solvable(self) -> None:
+        for difficulty in ("easy", "normal", "hard"):
+            for _ in range(8):
+                spec = generate_challenge("lightsout", difficulty)
+                payload = spec["payload"]
+                size = payload["size"]
+                board = payload["board"]
+                self.assertEqual(size, 3 if difficulty == "easy" else 4)
+                self.assertEqual(len(board), size * size)
+                self.assertTrue(any(board))
+                self.assertGreaterEqual(sum(board), 3)
+                self.assertLessEqual(sum(board), 5)
+                data = json.loads(spec["answer"])
+                self.assertEqual(data["board"], board)
+                lit = data["solution"]
+                self.assertEqual(sorted(lit),
+                                 [i for i, value in enumerate(board) if value])
+                self.assertTrue(check_answer("lightsout", spec["answer"], lit))
+                self.assertTrue(
+                    check_answer("lightsout", spec["answer"], list(reversed(lit)))
+                )
+                self.assertFalse(check_answer("lightsout", spec["answer"], []))
+                self.assertFalse(
+                    check_answer("lightsout", spec["answer"], lit[:-1])
+                )
+                self.assertFalse(
+                    check_answer("lightsout", spec["answer"], lit + [size * size])
+                )
+                self.assertFalse(
+                    check_answer("lightsout", spec["answer"], ["1"])
+                )
+
+    def test_minisudoku_valid_and_blank_count(self) -> None:
+        for difficulty, blanks in (("easy", 4), ("normal", 5), ("hard", 6)):
+            spec = generate_challenge("minisudoku", difficulty)
+            payload = spec["payload"]
+            puzzle = payload["puzzle"]
+            solution = json.loads(spec["answer"])
+            self.assertEqual(len(puzzle), 16)
+            self.assertEqual(len(solution), 16)
+            self.assertEqual(puzzle.count(0), blanks)
+            self.assertEqual(payload["blanks"], blanks)
+            for index, value in enumerate(puzzle):
+                if value:
+                    self.assertEqual(value, solution[index])
+            for row in range(4):
+                self.assertEqual(
+                    sorted(solution[row * 4:row * 4 + 4]), [1, 2, 3, 4]
+                )
+            for col in range(4):
+                self.assertEqual(
+                    sorted(solution[row * 4 + col] for row in range(4)),
+                    [1, 2, 3, 4],
+                )
+            for box_row in (0, 2):
+                for box_col in (0, 2):
+                    values = [
+                        solution[r * 4 + c]
+                        for r in (box_row, box_row + 1)
+                        for c in (box_col, box_col + 1)
+                    ]
+                    self.assertEqual(sorted(values), [1, 2, 3, 4])
+            self.assertTrue(check_answer("minisudoku", spec["answer"], solution))
+            self.assertFalse(check_answer("minisudoku", spec["answer"], puzzle))
+            wrong = list(solution)
+            wrong[0] = wrong[0] % 4 + 1
+            self.assertFalse(check_answer("minisudoku", spec["answer"], wrong))
+            self.assertFalse(check_answer("minisudoku", spec["answer"], solution[:-1]))
+
+    def test_slidepuzzle_generated_board_is_solvable(self) -> None:
+        spec = generate_challenge("slidepuzzle")
+        payload = spec["payload"]
+        board = payload["board"]
+        solved = json.loads(spec["answer"])
+        self.assertEqual(payload["size"], 3)
+        self.assertEqual(sorted(board), list(range(9)))
+        self.assertNotEqual(board, solved)
+        self.assertEqual(solved, [1, 2, 3, 4, 5, 6, 7, 8, 0])
+        self.assertTrue(check_answer("slidepuzzle", spec["answer"], solved))
+        self.assertFalse(check_answer("slidepuzzle", spec["answer"], board))
+        self.assertFalse(check_answer("slidepuzzle", spec["answer"], solved[:-1]))
+        # Tiles can slide from the scrambled board back to the solved state.
+        from collections import deque
+
+        queue = deque([(board, 0)])
+        seen = {tuple(board)}
+        found = False
+        while queue:
+            state, depth = queue.popleft()
+            if state == solved:
+                found = True
+                break
+            blank = state.index(0)
+            row, col = divmod(blank, 3)
+            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                r, c = row + dr, col + dc
+                if 0 <= r < 3 and 0 <= c < 3:
+                    target = r * 3 + c
+                    nxt = list(state)
+                    nxt[blank], nxt[target] = nxt[target], nxt[blank]
+                    key = tuple(nxt)
+                    if key not in seen:
+                        seen.add(key)
+                        queue.append((nxt, depth + 1))
+        self.assertTrue(found)
+
+    def test_arcade_targets(self) -> None:
+        for kind, target in (("breakout", 16), ("flappy", 10)):
+            spec = generate_challenge(kind)
+            self.assertEqual(spec["challenge_type"], kind)
+            self.assertEqual(spec["payload"]["target"], target)
+            self.assertTrue(check_answer(kind, spec["answer"], str(target)))
+            self.assertFalse(check_answer(kind, spec["answer"], str(target - 1)))
+
+    def test_sortbars_order_check(self) -> None:
+        for difficulty, count in (("easy", 5), ("normal", 6), ("hard", 6)):
+            spec = generate_challenge("sortbars", difficulty)
+            payload = spec["payload"]
+            items = payload["items"]
+            sorted_values = json.loads(spec["answer"])
+            self.assertEqual(payload["count"], count)
+            self.assertEqual(len(items), count)
+            self.assertEqual(sorted(items), sorted_values)
+            self.assertTrue(all(a < b for a, b in zip(sorted_values, sorted_values[1:])))
+            self.assertIn(payload["mode"], ("height", "shade"))
+            self.assertTrue(check_answer("sortbars", spec["answer"], sorted_values))
+            self.assertFalse(check_answer("sortbars", spec["answer"], list(reversed(sorted_values))))
+            self.assertFalse(check_answer("sortbars", spec["answer"], sorted_values[:-1]))
+
+    def test_rhythm_beats_and_timing_window(self) -> None:
+        for difficulty, count in (("easy", 4), ("normal", 4), ("hard", 6)):
+            spec = generate_challenge("rhythm", difficulty)
+            payload = spec["payload"]
+            beats = payload["beats"]
+            window = payload["window_ms"]
+            self.assertEqual(len(beats), count)
+            self.assertEqual(beats[0], 600)
+            self.assertEqual(beats, sorted(beats))
+            for first, second in zip(beats, beats[1:]):
+                self.assertGreaterEqual(second - first, 320)
+                self.assertLessEqual(second - first, 620)
+            self.assertGreaterEqual(window, 200)
+            self.assertTrue(check_answer("rhythm", spec["answer"], beats))
+            self.assertTrue(check_answer(
+                "rhythm", spec["answer"], [b + window for b in beats]
+            ))
+            self.assertFalse(check_answer(
+                "rhythm", spec["answer"], [b + window + 20 for b in beats]
+            ))
+            self.assertFalse(check_answer("rhythm", spec["answer"], beats[:-1]))
+            self.assertFalse(check_answer("rhythm", spec["answer"], ["x"] * len(beats)))
+
+    def test_sliders_tolerance_check(self) -> None:
+        spec = generate_challenge("sliders", "normal")
+        payload = spec["payload"]
+        target = payload["target"]
+        rgb = [target["r"], target["g"], target["b"]]
+        tolerance = payload["tolerance"]
+        self.assertEqual(tolerance, 24)
+        self.assertTrue(all(0 <= value <= 255 for value in rgb))
+        self.assertTrue(check_answer("sliders", spec["answer"], rgb))
+        self.assertTrue(check_answer(
+            "sliders", spec["answer"], [min(255, c + tolerance) for c in rgb]
+        ))
+        self.assertFalse(check_answer(
+            "sliders", spec["answer"], [min(255, c + tolerance + 1) for c in rgb]
+        ))
+        self.assertFalse(check_answer("sliders", spec["answer"], rgb[:-1]))
+        self.assertFalse(check_answer("sliders", spec["answer"], [256, 0, 0]))
+        self.assertFalse(check_answer("sliders", spec["answer"], ["1", "2", "3"]))
+
+
+class ChallengeParameterTests(unittest.TestCase):
+    def test_parameterised_game_generation(self) -> None:
+        snake = generate_challenge("snake", param=25)
+        self.assertEqual(snake["payload"]["target"], 25)
+        self.assertEqual(snake["answer"], "25")
+        self.assertIn("25", snake["question"])
+        self.assertTrue(check_answer("snake", snake["answer"], "25"))
+        self.assertFalse(check_answer("snake", snake["answer"], "10"))
+
+        dino = generate_challenge("dino", param=12)
+        self.assertEqual(dino["payload"]["target"], 12)
+        self.assertEqual(dino["answer"], "12")
+
+        whac = generate_challenge("whac", param=20)
+        self.assertEqual(whac["payload"]["target"], 20)
+
+        game = generate_challenge("game2048", param=256)
+        self.assertEqual(game["payload"]["target"], 256)
+        self.assertEqual(game["answer"], "256")
+        self.assertIn("256", game["question"])
+
+        breakout = generate_challenge("breakout", param=8)
+        self.assertEqual(breakout["payload"]["target"], 8)
+        self.assertEqual(breakout["answer"], "8")
+
+        flappy = generate_challenge("flappy", param=15)
+        self.assertEqual(flappy["payload"]["target"], 15)
+        self.assertEqual(flappy["answer"], "15")
+
+    def test_parameterised_memory_puzzles(self) -> None:
+        pattern = generate_challenge("pattern", pattern_size=9)
+        self.assertEqual(pattern["payload"]["size"], 9)
+        self.assertEqual(len(pattern["payload"]["target"]), 12)
+
+        simon = generate_challenge("simon", param=7)
+        self.assertEqual(simon["payload"]["length"], 7)
+        self.assertEqual(len(simon["payload"]["sequence"]), 7)
+
+        tile = generate_challenge("tileflip", param=4)
+        self.assertEqual(tile["payload"]["pairs"], 4)
+        self.assertEqual(len(tile["payload"]["cards"]), 8)
+        self.assertEqual(len(set(tile["payload"]["cards"])), 4)
+
+        stroop = generate_challenge("stroop", param=9)
+        self.assertEqual(stroop["payload"]["streak"], 9)
+        self.assertEqual(len(stroop["payload"]["trials"]), 9)
+
+        schulte = generate_challenge("schulte", param=5)
+        self.assertEqual(schulte["payload"]["size"], 5)
+        self.assertEqual(len(schulte["payload"]["numbers"]), 25)
+
+    def test_out_of_range_parameter_falls_back_to_default(self) -> None:
+        self.assertEqual(generate_challenge("snake", param=999)["payload"]["target"], 10)
+        self.assertEqual(generate_challenge("pattern", pattern_size=5)["payload"]["size"], 3)

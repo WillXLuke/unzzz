@@ -20,11 +20,13 @@ from .challenge_types import (
 )
 from .volume import DEFAULT_TARGET as VOLUME_DEFAULT, VolumeController
 from .schedule import (
+    CHALLENGE_PARAMS,
     detect_system_timezone,
     load_timezone,
     next_occurrence,
     now_local,
     parse_answer,
+    validate_challenge_param,
 )
 
 log = logging.getLogger("unzzz.engine")
@@ -36,6 +38,8 @@ HISTORY_KEEP = 500
 LINK_RETENTION_DEFAULT = 30       # minutes after a stopped alarm
 LINK_RETENTION_MAX = 1440
 PUBLIC_LINK_TTL = 6 * 3600       # public link lifetime after stop/disable
+UI_THEMES = ("green", "red", "yellow", "blue", "violet")
+UI_THEME_CHOICES = UI_THEMES + ("daily",)
 
 _rng = secrets.SystemRandom()
 
@@ -389,14 +393,55 @@ class Engine:
     def _event_audio_path(self, event: dict) -> Path | None:
         return self.music_path(event.get("music_id"))
 
-    def _finish_beep_path(self) -> Path:
-        raw = self.store.get_setting("finish_beep_music_id")
+    def ui_theme_info(self, now: float | None = None) -> dict:
+        mode = self.store.get_setting("ui_theme") or "green"
+        if mode not in UI_THEME_CHOICES:
+            mode = "green"
+        if mode == "daily":
+            ordinal = now_local(self._tz, now).date().toordinal()
+            theme = UI_THEMES[ordinal % len(UI_THEMES)]
+        else:
+            theme = mode
+        return {"mode": mode, "theme": theme}
+
+    def finish_sound_path(self, sound_id: int | None = None) -> Path:
+        if sound_id:
+            row = self.store.get_finish_sound(int(sound_id))
+            if not row:
+                raise EngineError("Finish sound not found", 404)
+            path = self.data_dir / "finish_sounds" / row["stored_name"]
+            if not path.is_file():
+                raise EngineError("Finish sound file is missing", 404)
+            return path
+        path = self.data_dir / "beep_finish.wav"
+        from .audio import build_finish_beep
         try:
-            music_id = int(raw) if raw else 0
+            build_finish_beep(path)
+        except OSError as exc:
+            raise EngineError(f"Could not create finish sound: {exc}", 500)
+        return path
+
+    def test_finish_sound(self, sound_id: int | None = None) -> None:
+        path = self.finish_sound_path(sound_id)
+        if self.audio.mode == "none":
+            raise EngineError("Sound is disabled", 400)
+        ok, error = self.audio.test(path)
+        if not ok:
+            raise EngineError(error or "Could not play finish sound", 400)
+
+    def _finish_beep_path(self) -> Path:
+        raw = self.store.get_setting("finish_beep_sound_id")
+        try:
+            sound_id = int(raw) if raw else 0
         except (TypeError, ValueError):
-            music_id = 0
-        path = self.music_path(music_id) if music_id else None
-        return path or (self.data_dir / "beep_finish.wav")
+            sound_id = 0
+        if sound_id:
+            row = self.store.get_finish_sound(sound_id)
+            if row:
+                path = self.data_dir / "finish_sounds" / row["stored_name"]
+                if path.is_file():
+                    return path
+        return self.data_dir / "beep_finish.wav"
 
     # ------------------------------------------------------------------ fire
     def _selected_active_users(self, alarm_id: int) -> list[dict]:
@@ -444,16 +489,25 @@ class Engine:
                     raw_plan = json.loads(alarm.get("challenge_plan") or "[]")
                 except (TypeError, ValueError):
                     raw_plan = []
-                if not isinstance(raw_plan, list) or len(raw_plan) != challenge_count:
+                order = alarm.get("challenge_order", "fixed")
+                if not isinstance(raw_plan, list) or not raw_plan:
+                    raw_plan = [challenge_type] * (
+                        1 if order == "random" else challenge_count
+                    )
+                if order != "random" and len(raw_plan) != challenge_count:
                     raw_plan = [challenge_type] * challenge_count
                 pool = self.store.list_questions()
-                plan = []
-                for item in raw_plan:
+
+                def clean_step(item: object) -> dict:
                     if isinstance(item, str):
                         item = {"type": item}
                     if not isinstance(item, dict):
                         item = {"type": "math"}
-                    kind = str(item.get("type", "math"))
+                    kind = str(item.get("type", "math")).strip().lower()
+                    legacy_size = None
+                    if kind in ("pattern3", "pattern6", "pattern9"):
+                        legacy_size = int(kind[-1])
+                        kind = "pattern"
                     pool_kind = "choice" if kind == "random_choice" else kind
                     if kind in CUSTOM_TYPES and not any(
                         (q.get("kind") or "text") == pool_kind for q in pool
@@ -463,37 +517,77 @@ class Engine:
                             "no %s questions left; using generated maths",
                             pool_kind,
                         )
-                    step = {"type": kind}
+                    step: dict = {"type": kind}
                     if kind == "pattern":
+                        raw_size = item.get(
+                            "size", item.get("param", legacy_size or 3)
+                        )
                         try:
-                            size = int(item.get("size", 3))
+                            size = int(raw_size)
                         except (TypeError, ValueError):
                             size = 3
                         step["size"] = size if size in (3, 6, 9) else 3
-                    plan.append(step)
-                order = alarm.get("challenge_order", "fixed")
-                random_min = max(1, int(alarm.get("challenge_random_min", 1)))
-                random_max = max(random_min, int(alarm.get("challenge_random_max", random_min)))
-                random_max = min(random_max, len(plan) or 1)
-                if order == "random" and plan:
-                    chosen = _rng.randint(random_min, random_max)
-                    if chosen < len(plan):
-                        plan = _rng.sample(plan, chosen)
-                    _rng.shuffle(plan)
-                    challenge_count = len(plan)
-                challenge_type = plan[0]["type"] if plan else "math"
-                shared_specs = [None] * challenge_count
-                for index, step in enumerate(plan):
-                    if step.get("type") == "random_choice":
-                        choices = [
-                            q for q in pool if (q.get("kind") or "text") == "choice"
-                        ]
-                        if choices:
-                            shared_specs[index] = generate_challenge(
-                                "choice", alarm["difficulty"], choices
-                            )
+                    elif kind in CHALLENGE_PARAMS:
+                        raw_param = item.get("param", item.get("size"))
+                        value, err = validate_challenge_param(kind, raw_param)
+                        if err:
+                            value = CHALLENGE_PARAMS[kind]["default"]
+                        step["param"] = value
+                    return step
+
+                steps = [clean_step(item) for item in raw_plan]
+                shared_specs: list[dict | None] = []
+                user_plans: dict[int, list[dict]] = {}
+                if order == "random":
+                    random_min = max(1, int(alarm.get("challenge_random_min", 1)))
+                    random_max = max(
+                        random_min, int(alarm.get("challenge_random_max", random_min))
+                    )
+                    pool_size = max(1, len(steps))
+                    chosen = max(
+                        1,
+                        min(10, pool_size, _rng.randint(random_min, random_max)),
+                    )
+                    challenge_count = chosen
+                    plan = []
+                    for user in participants:
+                        selected = _rng.sample(steps, chosen)
+                        _rng.shuffle(selected)
+                        user_plans[user["id"]] = selected
+                        if not plan:
+                            plan = [dict(step) for step in selected]
+                    if not plan and steps:
+                        plan = [dict(step) for step in _rng.sample(steps, chosen)]
+                    challenge_type = plan[0]["type"] if plan else "math"
+                else:
+                    plan = steps
+                    challenge_type = plan[0]["type"] if plan else "math"
+                    shared_specs = [None] * len(plan)
+                    for index, step in enumerate(plan):
+                        if step.get("type") == "random_choice":
+                            choices = [
+                                q for q in pool if (q.get("kind") or "text") == "choice"
+                            ]
+                            if choices:
+                                shared_specs[index] = generate_challenge(
+                                    "choice", alarm["difficulty"], choices
+                                )
 
             music_id = alarm.get("music_id")
+            if alarm.get("music_random"):
+                try:
+                    raw_pool = json.loads(alarm.get("music_pool") or "[]")
+                except (TypeError, ValueError):
+                    raw_pool = []
+                candidates = []
+                for raw_id in raw_pool if isinstance(raw_pool, list) else []:
+                    try:
+                        pool_id = int(raw_id)
+                    except (TypeError, ValueError):
+                        continue
+                    if self.store.get_music(pool_id):
+                        candidates.append(pool_id)
+                music_id = _rng.choice(candidates) if candidates else None
             music_row = self.store.get_music(int(music_id)) if music_id else None
             if music_row is None:
                 music_id = None
@@ -529,19 +623,23 @@ class Engine:
                 music_name=music_row["name"] if music_row else None,
             )
             if mode == "challenge":
-                specs = []
-                for _user in participants:
-                    first = shared_specs[0] if shared_specs else None
-                    specs.append(
-                        first if first is not None else self._spec_for_step(
-                            plan[0], alarm["difficulty"]
-                        )
-                    )
                 event_type = challenge_type
                 if event_type != event.get("challenge_type"):
                     self.store.set_event_challenge_type(event["id"], event_type)
                     event["challenge_type"] = event_type
-                for user, spec in zip(participants, specs):
+                for user in participants:
+                    if order == "random":
+                        user_plan = user_plans.get(user["id"]) or plan
+                        step = user_plan[0] if user_plan else {"type": "math"}
+                        first = None
+                    else:
+                        user_plan = None
+                        step = plan[0] if plan else {"type": "math"}
+                        first = shared_specs[0] if shared_specs else None
+                    spec = (
+                        first if first is not None
+                        else self._spec_for_step(step, alarm["difficulty"])
+                    )
                     self.store.add_challenge(
                         event_id=event["id"],
                         user_id=user["id"],
@@ -553,6 +651,10 @@ class Engine:
                         question_id=spec["question_id"],
                         challenge_type=spec["challenge_type"],
                         payload=spec_payload(spec),
+                        plan=(
+                            json.dumps(user_plan, separators=(",", ":"))
+                            if user_plan else None
+                        ),
                     )
             self.store.mark_alarm_fired(alarm["id"], now)
             if not manual:
@@ -588,11 +690,20 @@ class Engine:
                     step = {"type": kind}
                     if kind == "pattern":
                         try:
-                            step["size"] = int(item.get("size", 3))
+                            step["size"] = int(
+                                item.get("size", item.get("param", 3))
+                            )
                         except (TypeError, ValueError):
                             step["size"] = 3
                         if step["size"] not in (3, 6, 9):
                             step["size"] = 3
+                    elif kind in CHALLENGE_PARAMS:
+                        value, err = validate_challenge_param(
+                            kind, item.get("param", item.get("size"))
+                        )
+                        if err:
+                            value = CHALLENGE_PARAMS[kind]["default"]
+                        step["param"] = value
                     plan.append(step)
                 if plan:
                     return plan
@@ -619,13 +730,27 @@ class Engine:
             difficulty,
             pool if pool is not None else self.store.list_questions(),
             exclude_question_id=exclude_question_id,
-            pattern_size=int(step.get("size", 3) or 3),
+            pattern_size=int(step.get("size", step.get("param", 3)) or 3),
+            param=step.get("param"),
         )
 
     def _next_question_for_challenge(self, event: dict, challenge: dict) -> dict:
         kind = challenge.get("challenge_type", "math")
         payload = payload_object(challenge.get("payload"))
-        step = {"type": kind, "size": payload.get("size", 3)}
+        step: dict = {"type": kind, "size": payload.get("size", 3)}
+        param = None
+        if kind in ("game2048", "snake", "whac", "dino", "breakout", "flappy"):
+            param = payload.get("target")
+        elif kind == "simon":
+            param = payload.get("length")
+        elif kind == "tileflip":
+            param = payload.get("pairs")
+        elif kind == "stroop":
+            param = payload.get("streak")
+        elif kind == "schulte":
+            param = payload.get("size")
+        if param is not None:
+            step["param"] = param
         return self._spec_for_step(
             step,
             event.get("difficulty", "normal"),
@@ -852,15 +977,35 @@ class Engine:
             except (TypeError, ValueError):
                 raise EngineError("Roll the dice first", 400)
         elif ctype == "game2048":
-            if str(raw_answer).strip() != "128":
-                raise EngineError("Reach the 128 tile first", 400)
-        elif ctype in ("snake", "whac", "dino"):
+            challenges = self.store.get_challenge_by_token(token)
+            expected = str(challenges.get("answer") or "") if challenges else "128"
+            if str(raw_answer).strip() != expected:
+                raise EngineError(f"Reach the {expected} tile first", 400)
+        elif ctype in ("snake", "whac", "dino", "tileflip", "breakout", "flappy"):
             challenges = self.store.get_challenge_by_token(token)
             if not challenges:
                 raise EngineError("This link is not valid", 404)
             expected = str(challenges.get("answer") or "")
             if str(raw_answer).strip() != expected:
                 raise EngineError("Finish the game first", 400)
+        elif ctype in ("simon", "schulte", "sortbars", "rhythm"):
+            if not isinstance(raw_answer, list) or not raw_answer:
+                raise EngineError("Finish the challenge first", 400)
+        elif ctype == "stroop":
+            if not isinstance(raw_answer, dict) or not raw_answer:
+                raise EngineError("Finish the colour test first", 400)
+        elif ctype == "lightsout":
+            if not isinstance(raw_answer, list) or not raw_answer:
+                raise EngineError("Solve the lights first", 400)
+        elif ctype == "minisudoku":
+            if not isinstance(raw_answer, list) or len(raw_answer) != 16:
+                raise EngineError("Fill in the whole grid", 400)
+        elif ctype == "slidepuzzle":
+            if not isinstance(raw_answer, list) or len(raw_answer) != 9:
+                raise EngineError("Finish the puzzle first", 400)
+        elif ctype == "sliders":
+            if not isinstance(raw_answer, list) or len(raw_answer) != 3:
+                raise EngineError("Adjust all three sliders", 400)
         else:
             raise EngineError("Unknown challenge type", 400)
 
@@ -966,11 +1111,48 @@ class Engine:
             ),
         }
 
+    def _challenge_plan(self, event: dict, challenge: dict) -> list[dict]:
+        raw = challenge.get("plan")
+        if raw:
+            try:
+                parsed = json.loads(raw)
+            except (TypeError, ValueError):
+                parsed = []
+            if isinstance(parsed, list) and parsed:
+                return self._normalize_event_plan(parsed)
+        return self._event_plan(event)
+
+    def _normalize_event_plan(self, parsed: list) -> list[dict]:
+        plan = []
+        for item in parsed:
+            if isinstance(item, str):
+                item = {"type": item}
+            if not isinstance(item, dict):
+                continue
+            kind = str(item.get("type", "math"))
+            step = {"type": kind}
+            if kind == "pattern":
+                try:
+                    step["size"] = int(item.get("size", item.get("param", 3)))
+                except (TypeError, ValueError):
+                    step["size"] = 3
+                if step["size"] not in (3, 6, 9):
+                    step["size"] = 3
+            elif kind in CHALLENGE_PARAMS:
+                value, err = validate_challenge_param(
+                    kind, item.get("param", item.get("size"))
+                )
+                if err:
+                    value = CHALLENGE_PARAMS[kind]["default"]
+                step["param"] = value
+            plan.append(step)
+        return plan
+
     def _next_session_question(self, event: dict, challenge: dict, solved: int) -> dict:
-        plan = self._event_plan(event)
+        plan = self._challenge_plan(event, challenge)
         if 0 <= solved < len(plan):
             step = plan[solved]
-            if step.get("type") == "random_choice":
+            if step.get("type") == "random_choice" and not challenge.get("plan"):
                 try:
                     shared = json.loads(event.get("shared_questions") or "[]")
                 except (TypeError, ValueError):
@@ -1003,7 +1185,7 @@ class Engine:
             "required": max(1, int(event.get("challenge_count", 1))),
             "answer_type": challenge.get("answer_type", "number"),
             "challenge_type": challenge.get("challenge_type", "math"),
-            "challenge_plan": self._event_plan(event),
+            "challenge_plan": self._challenge_plan(event, challenge),
             "alarm_slug": (
                 self.store.get_alarm(int(event["alarm_id"]))["slug"]
                 if event.get("alarm_id") else None
@@ -1030,6 +1212,7 @@ class Engine:
             "total": len(participants),
             "server_time": time.time(),
             "timezone": self._tz_name,
+            "ui_theme": self.ui_theme_info()["theme"],
             "music_name": event.get("music_name"),
             "stop_reason": event.get("stop_reason"),
         }
@@ -1091,6 +1274,11 @@ class Engine:
             "skip_next": bool(alarm.get("skip_next")),
             "link_expires_at": alarm.get("link_expires_at"),
             "music_id": alarm.get("music_id"),
+            "music_random": bool(alarm.get("music_random", 0)),
+            "music_ids": (
+                json.loads(alarm["music_pool"])
+                if alarm.get("music_pool") else []
+            ),
             "music_name": music_name,
             "participants": [
                 {"id": u["id"], "name": u["name"], "active": bool(u["active"])}

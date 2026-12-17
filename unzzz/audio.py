@@ -175,6 +175,9 @@ class Audio:
         self._preview_thread: threading.Thread | None = None
         self._preview_error: str | None = None
         self._finish_proc: subprocess.Popen | None = None
+        self._pending_finish: Path | None = None
+        self._finish_wake = threading.Event()
+        self._ring_count = 0
         self.mode = "auto"
         self.backend = "none"
         self.preferred_backend = "auto"
@@ -330,8 +333,61 @@ class Audio:
             ]
         return [self.players[player], "-q", str(path)]
 
+    def _play_finish_now(self, path: Path, *, wait: bool = False) -> None:
+        argv = self.command_for(path)
+        if not argv:
+            return
+        with self._lock:
+            old = self._finish_proc
+            self._finish_proc = None
+        if old and old.poll() is None:
+            try:
+                old.terminate()
+            except OSError:
+                pass
+        try:
+            proc = subprocess.Popen(
+                argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            log.warning("finish beep failed: %s", exc)
+            return
+        with self._lock:
+            self._finish_proc = proc
+        if wait:
+            try:
+                proc.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            with self._lock:
+                if self._finish_proc is proc:
+                    self._finish_proc = None
+
+    def _drain_finish(self) -> None:
+        with self._lock:
+            path = self._pending_finish
+            if not path:
+                self._finish_wake.clear()
+                return
+            self._pending_finish = None
+            self._finish_wake.clear()
+        self._play_finish_now(path, wait=True)
+
+    def _wait_ring(self, stop_event: threading.Event, seconds: float) -> None:
+        deadline = time.monotonic() + max(0.0, seconds)
+        while (
+            not stop_event.is_set()
+            and not self._finish_wake.is_set()
+            and time.monotonic() < deadline
+        ):
+            stop_event.wait(0.05)
+
     def play_finish(self, path: Path | None = None) -> None:
-        """Play a short completion chime without blocking the alarm loop."""
+        """Play a short completion chime without overlapping the ring player."""
         if self.mode == "none":
             return
         path = Path(path) if path else self.data_dir / "beep_finish.wav"
@@ -343,21 +399,20 @@ class Audio:
                 return
         if not path.is_file():
             return
-        argv = self.command_for(path)
-        if not argv:
+        if not self.command_for(path):
             return
         with self._lock:
-            if self._finish_proc and self._finish_proc.poll() is None:
-                try:
-                    self._finish_proc.terminate()
-                except OSError:
-                    pass
-            try:
-                self._finish_proc = subprocess.Popen(
-                    argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
-            except OSError as exc:
-                log.warning("finish beep failed: %s", exc)
+            self._pending_finish = path
+            self._finish_wake.set()
+            ring_active = self._ring_count > 0
+        if ring_active:
+            return
+        with self._lock:
+            pending = self._pending_finish
+            self._pending_finish = None
+            self._finish_wake.clear()
+        if pending:
+            self._play_finish_now(pending, wait=False)
 
     def describe(self) -> dict:
         available = self.mode != "none" and (
@@ -438,6 +493,16 @@ class Audio:
                     proc.wait(timeout=0.1)
                     break
                 except subprocess.TimeoutExpired:
+                    if self._finish_wake.is_set():
+                        # Interrupt the alarm sound briefly so the finish chime
+                        # can use the same audio device without overlapping.
+                        stopped_early = True
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=1.5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                        break
                     if stop_event is not None and stop_event.is_set():
                         stopped_early = True
                         proc.terminate()
@@ -480,15 +545,24 @@ class Audio:
     def ring_loop(self, stop_event: threading.Event, path: Path | None = None) -> None:
         """Blocking ring loop; returns soon after stop_event is set."""
         source = Path(path) if path else self.beep_path
-        while not stop_event.is_set():
-            ok, _err = self.play_once(stop_event, path=source)
-            if stop_event.is_set():
-                break
-            if not ok:
-                # Don't hammer a broken player/file; try again a bit later.
-                stop_event.wait(5.0)
-            else:
-                stop_event.wait(self.gap_seconds)
+        with self._lock:
+            self._ring_count += 1
+        try:
+            while not stop_event.is_set():
+                self._drain_finish()
+                ok, _err = self.play_once(stop_event, path=source)
+                self._drain_finish()
+                if stop_event.is_set():
+                    break
+                if not ok:
+                    # Don't hammer a broken player/file; try again a bit later.
+                    self._wait_ring(stop_event, 5.0)
+                else:
+                    self._wait_ring(stop_event, self.gap_seconds)
+        finally:
+            self._drain_finish()
+            with self._lock:
+                self._ring_count = max(0, self._ring_count - 1)
 
     def stop_finish(self) -> None:
         with self._lock:
@@ -508,6 +582,8 @@ class Audio:
         with self._lock:
             proc = self._current_proc
             ev = self._stop_current
+            self._pending_finish = None
+            self._finish_wake.clear()
         if ev is not None:
             ev.set()
         if proc is not None and proc.poll() is None:

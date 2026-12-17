@@ -30,7 +30,7 @@ from .auth import (
     session_hash,
 )
 from .db import Store
-from .engine import LINK_RETENTION_MAX, Engine, EngineError
+from .engine import LINK_RETENTION_MAX, UI_THEME_CHOICES, Engine, EngineError
 from .qrcodegen import QrCode
 from .challenge_types import CUSTOM_TYPES, generate_challenge, parse_choice_options, spec_payload
 from .question_csv import QuestionCsvError, parse_choice_csv
@@ -44,15 +44,18 @@ from .schedule import (
     mask_to_days,
     random_slug,
     validate_alarm_payload,
+    validate_challenge_param,
 )
 
 log = logging.getLogger("unzzz.http")
 
 MAX_USERS = 200
-MAX_BODY = 2 * 1024 * 1024
+MAX_BODY = 8 * 1024 * 1024
 MAX_MUSIC_BYTES = 25 * 1024 * 1024
-MAX_QUESTIONS = 500
+MAX_QUESTIONS = 20000
 MAX_MUSIC_FILES = 200
+MAX_FINISH_SOUNDS = 200
+MAX_FINISH_BYTES = 5 * 1024 * 1024
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
 MUSIC_EXTENSIONS = {".wav", ".wave", ".mp3", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".opus"}
 _TOKEN_IN_PATH = re.compile(r"(/s/)[A-Za-z0-9_-]{10,80}")
@@ -131,6 +134,8 @@ class App:
         self.data_dir = Path(data_dir)
         self.music_dir = self.data_dir / "music"
         self.music_dir.mkdir(parents=True, exist_ok=True)
+        self.finish_sounds_dir = self.data_dir / "finish_sounds"
+        self.finish_sounds_dir.mkdir(parents=True, exist_ok=True)
         self.started_at = time.time()
         self.setup_lock = threading.Lock()
         self.secure_cookie = os.environ.get("UNZZZ_SECURE_COOKIE") == "1"
@@ -172,6 +177,7 @@ class App:
             "answer": row["answer"],
             "kind": row.get("kind") or "text",
             "options": options if isinstance(options, list) else [],
+            "set_id": row.get("set_id"),
             "created_at": row["created_at"],
         }
 
@@ -183,6 +189,16 @@ class App:
             "size": row["size"],
             "created_at": row["created_at"],
             "file_url": f"/api/music/{row['id']}/file",
+        }
+
+    def finish_sound_view(self, row: dict) -> dict:
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "mime": row["mime"],
+            "size": row["size"],
+            "created_at": row["created_at"],
+            "file_url": f"/api/finish-sounds/{row['id']}/file",
         }
 
     def all_link_slug(self) -> str:
@@ -277,8 +293,18 @@ class App:
                 }
             )
         configured_base = (self.store.get_setting("base_url") or "").strip()
-        questions = [self.question_view(q) for q in self.store.list_questions()]
+        theme_info = self.engine.ui_theme_info()
+        questions = [
+            self.question_view(q) for q in self.store.list_manual_questions()
+        ]
+        question_sets = self.store.list_question_sets()
+        question_counts = {
+            kind: self.store.count_questions(kind) for kind in QUESTION_KINDS
+        }
         music = [self.music_view(m) for m in self.store.list_music()]
+        finish_sounds = [
+            self.finish_sound_view(snd) for snd in self.store.list_finish_sounds()
+        ]
         return {
             "ok": True,
             "needs_setup": not self.auth.configured,
@@ -294,7 +320,10 @@ class App:
             "history": history,
             "service_logs": self.store.list_service_logs(200),
             "questions": questions,
+            "question_sets": question_sets,
+            "question_counts": question_counts,
             "music": music,
+            "finish_sounds": finish_sounds,
             "next_alarm": self.engine.next_alarm(),
             "audio": self.engine.audio.describe(),
             "volume": self.engine.volume.status(),
@@ -306,7 +335,10 @@ class App:
                 "effective_base_url": base,
                 "audio_backend": self.app_audio_backend(),
                 "audio_device": self.store.get_setting("audio_device") or "",
-                "finish_beep_music_id": self.store.get_setting("finish_beep_music_id") or "",
+                "finish_beep_sound_id": self.store.get_setting("finish_beep_sound_id") or "",
+                "finish_beep_music_id": "",
+                "ui_theme": theme_info["mode"],
+                "ui_theme_resolved": theme_info["theme"],
                 "link_retention_minutes": self.engine.link_retention_minutes,
             },
             "limits": {
@@ -353,6 +385,11 @@ class App:
                 "question_source": existing.get("question_source", "auto"),
                 "challenge_type": existing.get("challenge_type", "math"),
                 "music_id": existing.get("music_id"),
+                "music_random": bool(existing.get("music_random", 0)),
+                "music_ids": (
+                    json.loads(existing.get("music_pool") or "[]")
+                    if existing.get("music_pool") else []
+                ),
                 "slug": existing.get("slug"),
             }
             data.update(body)
@@ -360,17 +397,41 @@ class App:
             data = dict(body)
 
         mode = str(data.get("mode", "standard"))
-        raw_music = data.get("music_id")
-        if raw_music in (None, "", 0, "0"):
+        if bool(data.get("music_random")):
+            raw_pool = data.get("music_ids", data.get("music_pool", []))
+            if not isinstance(raw_pool, list):
+                return None, "music_ids must be a list"
+            pool: list[int] = []
+            for raw_id in raw_pool:
+                if isinstance(raw_id, bool):
+                    return None, "music_ids must be numbers"
+                try:
+                    mid = int(raw_id)
+                except (TypeError, ValueError):
+                    return None, "music_ids must be numbers"
+                if not self.store.get_music(mid):
+                    return None, "Music file not found"
+                if mid not in pool:
+                    pool.append(mid)
+            if not pool:
+                return None, "Select at least one music track for random music"
+            data["music_random"] = True
+            data["music_pool"] = json.dumps(pool, separators=(",", ":"))
             data["music_id"] = None
         else:
-            try:
-                music_id = int(raw_music)
-            except (TypeError, ValueError):
-                return None, "music_id must be a number"
-            if not self.store.get_music(music_id):
-                return None, "Music file not found"
-            data["music_id"] = music_id
+            data["music_random"] = False
+            data["music_pool"] = None
+            raw_music = data.get("music_id")
+            if raw_music in (None, "", 0, "0"):
+                data["music_id"] = None
+            else:
+                try:
+                    music_id = int(raw_music)
+                except (TypeError, ValueError):
+                    return None, "music_id must be a number"
+                if not self.store.get_music(music_id):
+                    return None, "Music file not found"
+                data["music_id"] = music_id
 
         raw_slug = str(data.get("slug") or "").strip().lower()
         if raw_slug:
@@ -469,6 +530,11 @@ class Handler(BaseHTTPRequestHandler):
         ("GET", re.compile(r"^/api/audio/devices$"), "audio_devices"),
         ("POST", re.compile(r"^/api/audio/test$"), "audio_test"),
         ("GET", re.compile(r"^/api/questions$"), "questions_list"),
+        ("GET", re.compile(r"^/api/question-sets$"), "question_sets_list"),
+        ("GET", re.compile(r"^/api/question-sets/(?P<id>\d+)$"), "question_set_get"),
+        ("GET", re.compile(r"^/api/question-sets/(?P<id>\d+)/questions$"), "question_set_questions"),
+        ("PUT", re.compile(r"^/api/question-sets/(?P<id>\d+)$"), "question_set_rename"),
+        ("DELETE", re.compile(r"^/api/question-sets/(?P<id>\d+)$"), "question_set_delete"),
         ("POST", re.compile(r"^/api/questions$"), "question_create"),
         ("POST", re.compile(r"^/api/challenges/preview$"), "challenge_preview"),
         ("POST", re.compile(r"^/api/questions/import$"), "question_import"),
@@ -477,7 +543,13 @@ class Handler(BaseHTTPRequestHandler):
         ("GET", re.compile(r"^/api/music$"), "music_list"),
         ("POST", re.compile(r"^/api/music$"), "music_upload"),
         ("POST", re.compile(r"^/api/music/(?P<id>\d+)/test$"), "music_preview"),
-        ("POST", re.compile(r"^/api/music/finish-beep$"), "music_finish_beep"),
+        ("POST", re.compile(r"^/api/music/finish-beep$"), "finish_beep_set"),
+        ("GET", re.compile(r"^/api/finish-sounds$"), "finish_sounds_list"),
+        ("POST", re.compile(r"^/api/finish-sounds$"), "finish_sound_upload"),
+        ("POST", re.compile(r"^/api/finish-sounds/select$"), "finish_beep_set"),
+        ("POST", re.compile(r"^/api/finish-sounds/test$"), "finish_sound_test"),
+        ("GET", re.compile(r"^/api/finish-sounds/(?P<id>\d+)/file$"), "finish_sound_file"),
+        ("DELETE", re.compile(r"^/api/finish-sounds/(?P<id>\d+)$"), "finish_sound_delete"),
         ("POST", re.compile(r"^/api/music/(?P<id>\d+)/stop$"), "music_preview_stop"),
         ("DELETE", re.compile(r"^/api/music/(?P<id>\d+)$"), "music_delete"),
         ("GET", re.compile(r"^/api/music/(?P<id>\d+)/file$"), "music_file"),
@@ -530,7 +602,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             body: dict = {}
-            if method in ("POST", "PUT", "DELETE") and name not in ("music_upload", "backup_restore"):
+            if method in ("POST", "PUT", "DELETE") and name not in ("music_upload", "finish_sound_upload", "backup_restore"):
                 body = self._read_json() if method != "DELETE" else self._read_json(optional=True)
             getattr(self, name)(match, body)
         except ApiError as exc:
@@ -894,6 +966,7 @@ class Handler(BaseHTTPRequestHandler):
                 "link": f"{self._base()}/{alarm['slug']}",
                 "server_time": time.time(),
                 "timezone": self.app.engine.tz_name,
+                "ui_theme": self.app.engine.ui_theme_info()["theme"],
                 "alarm": {
                     "id": alarm["id"],
                     "label": alarm["label"],
@@ -1204,7 +1277,8 @@ class Handler(BaseHTTPRequestHandler):
         self._require_login()
         try:
             payload = create_backup(
-                self.app.store, self.app.music_dir, __version__
+                self.app.store, self.app.music_dir, __version__,
+                self.app.finish_sounds_dir,
             )
         except Exception:
             log.exception("backup failed")
@@ -1258,6 +1332,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Target volume must be 0-100")
             if not (0 <= target_volume <= 100):
                 raise ApiError(400, "Target volume must be 0-100")
+        ui_theme = None
+        if "ui_theme" in body:
+            ui_theme = str(body.get("ui_theme") or "").strip().lower()
+            if ui_theme not in UI_THEME_CHOICES:
+                raise ApiError(400, "Theme must be green, red, yellow, blue, violet or daily")
         retention = None
         if "link_retention_minutes" in body:
             try:
@@ -1284,7 +1363,9 @@ class Handler(BaseHTTPRequestHandler):
             self.app.engine.set_link_retention(retention)
         if target_volume is not None:
             self.app.engine.set_target_volume(target_volume)
-        self._send_json({"ok": True})
+        if ui_theme is not None:
+            self.app.store.set_setting("ui_theme", ui_theme)
+        self._send_json({"ok": True, "theme": self.app.engine.ui_theme_info()})
 
     def audio_devices(self, match, body) -> None:
         self._require_login()
@@ -1344,10 +1425,61 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "ok": True,
                 "questions": [
-                    self.app.question_view(q) for q in self.app.store.list_questions()
+                    self.app.question_view(q)
+                    for q in self.app.store.list_manual_questions()
                 ],
+                "question_sets": self.app.store.list_question_sets(),
+                "question_counts": {
+                    kind: self.app.store.count_questions(kind)
+                    for kind in QUESTION_KINDS
+                },
             }
         )
+
+    def question_sets_list(self, match, body) -> None:
+        self._require_login()
+        self._send_json({"ok": True, "question_sets": self.app.store.list_question_sets()})
+
+    def question_set_get(self, match, body) -> None:
+        self._require_login()
+        item = self.app.store.get_question_set(self._int_id(match))
+        if not item:
+            raise ApiError(404, "Question set not found")
+        self._send_json({"ok": True, "question_set": item})
+
+    def question_set_questions(self, match, body) -> None:
+        self._require_login()
+        set_id = self._int_id(match)
+        if not self.app.store.get_question_set(set_id):
+            raise ApiError(404, "Question set not found")
+        query = self._url_query()
+        try:
+            limit = int((query.get("limit") or ["100"])[0])
+            offset = int((query.get("offset") or ["0"])[0])
+        except (TypeError, ValueError):
+            raise ApiError(400, "limit and offset must be numbers")
+        rows = self.app.store.list_questions_in_set(set_id, limit=limit, offset=offset)
+        self._send_json({
+            "ok": True,
+            "questions": [self.app.question_view(q) for q in rows],
+        })
+
+    def question_set_rename(self, match, body) -> None:
+        self._require_admin()
+        set_id = self._int_id(match)
+        name = " ".join(str(body.get("name") or "").split())
+        if not (1 <= len(name) <= 80):
+            raise ApiError(400, "Set name must be 1-80 characters")
+        item = self.app.store.rename_question_set(set_id, name)
+        if not item:
+            raise ApiError(404, "Question set not found")
+        self._send_json({"ok": True, "question_set": item})
+
+    def question_set_delete(self, match, body) -> None:
+        self._require_admin()
+        if not self.app.store.delete_question_set(self._int_id(match)):
+            raise ApiError(404, "Question set not found")
+        self._send_json({"ok": True})
 
     def question_create(self, match, body) -> None:
         self._require_admin()
@@ -1361,20 +1493,43 @@ class Handler(BaseHTTPRequestHandler):
         self._require_admin()
         raw = str(body.get("type") or "").strip().lower()
         pattern_size = 3
+        legacy_param = None
         if raw in ("pattern3", "pattern6", "pattern9"):
-            pattern_size = int(raw[-1])
+            legacy_param = int(raw[-1])
+            pattern_size = legacy_param
             raw = "pattern"
         if raw not in CHALLENGE_TYPES:
             raise ApiError(400, "Unknown challenge type")
+        raw_param = body.get("param", legacy_param)
+        if raw == "pattern" and raw_param is None and "size" in body:
+            raw_param = body.get("size")
+        param = None
+        plan_item: dict = {"type": raw}
+        if raw == "pattern":
+            value, error = validate_challenge_param(
+                "pattern", raw_param, pattern_size
+            )
+            if error:
+                raise ApiError(400, error)
+            pattern_size = int(value)
+            plan_item["size"] = pattern_size
+        else:
+            if raw_param not in (None, ""):
+                value, error = validate_challenge_param(raw, raw_param)
+                if error:
+                    raise ApiError(400, error)
+                if value is not None:
+                    param = int(value)
+                    plan_item["param"] = param
         pool = self.app.store.list_questions()
         kind = raw
         if kind == "random_choice":
             kind = "choice"
         spec = generate_challenge(
-            kind, "normal", pool, pattern_size=pattern_size
+            kind, "normal", pool, pattern_size=pattern_size, param=param
         )
         now = time.time()
-        plan = [{"type": raw, **({"size": pattern_size} if raw == "pattern" else {})}]
+        plan = [plan_item]
         event = self.app.store.create_event(
             alarm_id=None,
             alarm_label=f"Preview: {raw}",
@@ -1417,17 +1572,19 @@ class Handler(BaseHTTPRequestHandler):
                 400,
                 f"Import would exceed the maximum of {MAX_QUESTIONS} questions",
             )
-        imported = []
-        for item in parsed:
-            row = self.app.store.add_question(
-                item["question"],
-                item["answer"],
-                "choice",
-                json.dumps(item["options"], ensure_ascii=False),
-            )
-            imported.append(self.app.question_view(row))
+        name = " ".join(str(body.get("name") or "").split())
+        if not name:
+            name = f"Question set {time.strftime('%Y-%m-%d %H:%M')}"
+        if not (1 <= len(name) <= 80):
+            raise ApiError(400, "Set name must be 1-80 characters")
+        row = self.app.store.create_question_set(name, "choice", parsed)
         self._send_json(
-            {"ok": True, "imported": len(imported), "questions": imported}, 201
+            {
+                "ok": True,
+                "imported": len(parsed),
+                "question_set": row,
+            },
+            201,
         )
 
     def question_update(self, match, body) -> None:
@@ -1493,22 +1650,103 @@ class Handler(BaseHTTPRequestHandler):
         preview = self.app.engine.stop_music_preview()
         self._send_json({"ok": True, "music_preview": preview})
 
-    def music_finish_beep(self, match, body) -> None:
+    def finish_beep_set(self, match, body) -> None:
         self._require_admin()
-        raw = body.get("music_id")
+        if "music_id" in body and body.get("music_id") not in (None, "", 0, "0"):
+            raise ApiError(
+                400, "Finish beep must be an uploaded finish sound, not a music track"
+            )
+        raw = body.get("sound_id", body.get("finish_sound_id"))
         if raw in (None, "", 0, "0"):
-            music_id = None
+            sound_id = None
         else:
             try:
-                music_id = int(raw)
+                sound_id = int(raw)
             except (TypeError, ValueError):
-                raise ApiError(400, "music_id must be a number")
-            if not self.app.store.get_music(music_id):
-                raise ApiError(404, "Music not found")
+                raise ApiError(400, "sound_id must be a number")
+            if not self.app.store.get_finish_sound(sound_id):
+                raise ApiError(404, "Finish sound not found")
         self.app.store.set_setting(
-            "finish_beep_music_id", "" if music_id is None else str(music_id)
+            "finish_beep_sound_id", "" if sound_id is None else str(sound_id)
         )
-        self._send_json({"ok": True, "music_id": music_id})
+        self.app.store.set_setting("finish_beep_music_id", "")
+        self._send_json({"ok": True, "sound_id": sound_id})
+
+    def finish_sounds_list(self, match, body) -> None:
+        self._require_login()
+        self._send_json({
+            "ok": True,
+            "finish_sounds": [
+                self.app.finish_sound_view(snd)
+                for snd in self.app.store.list_finish_sounds()
+            ],
+        })
+
+    def finish_sound_upload(self, match, body) -> None:
+        self._require_admin()
+        if len(self.app.store.list_finish_sounds()) >= MAX_FINISH_SOUNDS:
+            raise ApiError(400, f"Maximum of {MAX_FINISH_SOUNDS} finish sounds")
+        query = self._url_query()
+        raw_name = (query.get("name") or ["finish.wav"])[0]
+        display_q = " ".join((query.get("display") or [""])[0].split())
+        filename = Path(str(raw_name)).name
+        ext = Path(filename).suffix.lower()
+        if ext not in MUSIC_EXTENSIONS:
+            raise ApiError(
+                400,
+                "Unsupported audio type. Use wav, mp3, ogg, oga, flac, m4a, aac or opus.",
+            )
+        display = (display_q or Path(filename).stem).strip()[:60] or "Finish sound"
+        stored = f"{uuid.uuid4().hex}{ext}"
+        destination = self.app.finish_sounds_dir / stored
+        size = self._receive_file(destination, MAX_FINISH_BYTES)
+        mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        try:
+            row = self.app.store.add_finish_sound(display, stored, mime, size)
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise
+        log.info("finish sound uploaded: %s (%d bytes)", display, size)
+        self._send_json(
+            {"ok": True, "finish_sound": self.app.finish_sound_view(row)}, 201
+        )
+
+    def finish_sound_test(self, match, body) -> None:
+        self._require_admin()
+        raw = body.get("sound_id")
+        if raw in (None, "", 0, "0"):
+            sound_id = None
+        else:
+            try:
+                sound_id = int(raw)
+            except (TypeError, ValueError):
+                raise ApiError(400, "sound_id must be a number")
+        self.app.engine.test_finish_sound(sound_id)
+        self._send_json({"ok": True, "sound_id": sound_id})
+
+    def finish_sound_delete(self, match, body) -> None:
+        self._require_admin()
+        sound_id = self._int_id(match)
+        row = self.app.store.get_finish_sound(sound_id)
+        if not row:
+            raise ApiError(404, "Finish sound not found")
+        selected = self.app.store.get_setting("finish_beep_sound_id") or ""
+        if str(sound_id) == str(selected):
+            raise ApiError(
+                409,
+                "This sound is selected as the finish beep. Choose another finish beep first.",
+            )
+        self.app.store.delete_finish_sound(sound_id)
+        (self.app.finish_sounds_dir / row["stored_name"]).unlink(missing_ok=True)
+        self._send_json({"ok": True})
+
+    def finish_sound_file(self, match, body) -> None:
+        self._require_login()
+        row = self.app.store.get_finish_sound(self._int_id(match))
+        if not row:
+            raise ApiError(404, "Finish sound not found")
+        path = self.app.finish_sounds_dir / row["stored_name"]
+        self._send_file(path, row["mime"] or "application/octet-stream")
 
     def music_delete(self, match, body) -> None:
         self._require_admin()
@@ -1516,11 +1754,6 @@ class Handler(BaseHTTPRequestHandler):
         row = self.app.store.get_music(music_id)
         if not row:
             raise ApiError(404, "Music not found")
-        selected_finish = self.app.store.get_setting("finish_beep_music_id") or ""
-        if str(music_id) == str(selected_finish):
-            raise ApiError(
-                409, "This track is selected as the finish beep. Choose another finish beep first."
-            )
         used = self.app.store.music_in_use(music_id)
         if used["alarm"] or used["event"]:
             label = (used["alarm"] or used["event"]).get("label") or (

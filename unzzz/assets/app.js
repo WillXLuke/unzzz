@@ -10,6 +10,13 @@
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     }[c]));
 
+  const UI_THEMES = ["green", "red", "yellow", "blue", "violet"];
+
+  function applyTheme(theme) {
+    const value = UI_THEMES.includes(theme) ? theme : "green";
+    document.documentElement.dataset.theme = value;
+  }
+
   const S = {
     data: null,
     offset: 0,
@@ -186,7 +193,7 @@
     $("#screen-auth").hidden = false;
     $("#login-form").hidden = mode !== "login";
     $("#setup-form").hidden = mode !== "setup";
-    $("#auth-version").textContent = "2.5.2";
+    $("#auth-version").textContent = "2.6.0";
     $("#login-error").textContent = "";
     $("#setup-error").textContent = "";
     setTimeout(() => {
@@ -257,6 +264,7 @@
   function applyState(data) {
     const previous = S.data;
     S.data = data;
+    applyTheme(data.settings?.ui_theme_resolved || data.settings?.ui_theme || "green");
     S.offset = data.server_time - Date.now() / 1000;
     $("#tz-label").textContent = data.timezone;
     $("#version").textContent = data.version;
@@ -304,6 +312,25 @@
     random_choice: "Random choice",
     color: "Colour",
     pattern: "Pattern",
+    hold: "Button hold",
+    typing: "Typing test",
+    dice: "Roll dice",
+    game2048: "2048",
+    snake: "Snake",
+    whac: "Whac-A-Mole",
+    dino: "Dino run",
+    simon: "Simon Says",
+    tileflip: "Tile flip",
+    stroop: "Stroop test",
+    schulte: "Schulte grid",
+    lightsout: "Lights Out",
+    minisudoku: "Mini Sudoku",
+    slidepuzzle: "Sliding puzzle",
+    breakout: "Brick breaker",
+    flappy: "Flappy tap",
+    sortbars: "Sort bars",
+    rhythm: "Rhythm tap",
+    sliders: "Slider mix",
   };
 
   const PLAN_OPTIONS = [
@@ -312,9 +339,7 @@
     ["choice", "Multiple choice"],
     ["random_choice", "Random multiple choice"],
     ["color", "Colour match"],
-    ["pattern3", "Pattern paint 3×3"],
-    ["pattern6", "Pattern paint 6×6"],
-    ["pattern9", "Pattern paint 9×9"],
+    ["pattern", "Pattern paint"],
     ["hold", "Button hold"],
     ["typing", "Typing test"],
     ["dice", "Roll dice"],
@@ -322,17 +347,86 @@
     ["snake", "Snake"],
     ["whac", "Whac-A-Mole"],
     ["dino", "Dino run"],
+    ["simon", "Simon Says"],
+    ["tileflip", "Tile flip"],
+    ["stroop", "Stroop test"],
+    ["schulte", "Schulte grid"],
+    ["lightsout", "Lights Out"],
+    ["minisudoku", "Mini Sudoku"],
+    ["slidepuzzle", "Sliding puzzle"],
+    ["breakout", "Brick breaker"],
+    ["flappy", "Flappy tap"],
+    ["sortbars", "Sort bars"],
+    ["rhythm", "Rhythm tap"],
+    ["sliders", "Slider mix"],
   ];
 
+  const CHALLENGE_PARAMS = {
+    pattern: { label: "Size", options: [3, 6, 9], def: 3 },
+    game2048: { label: "Target", options: [64, 128, 256, 512, 1024, 2048], def: 128 },
+    snake: { label: "Apples", min: 5, max: 50, step: 5, def: 10 },
+    whac: { label: "Moles", min: 5, max: 30, step: 5, def: 10 },
+    dino: { label: "Obstacles", min: 5, max: 30, step: 5, def: 15 },
+    breakout: { label: "Bricks", min: 4, max: 16, step: 4, def: 16 },
+    flappy: { label: "Gaps", min: 5, max: 20, step: 5, def: 10 },
+    tileflip: { label: "Pairs", min: 4, max: 8, step: 1, def: 8 },
+    simon: { label: "Length", min: 3, max: 8, step: 1, def: 5 },
+    stroop: { label: "Streak", min: 3, max: 10, step: 1, def: 6 },
+    schulte: { label: "Size", min: 3, max: 5, step: 1, def: 4 },
+  };
+
+  const CHALLENGE_TYPE_HINT = {
+    simon: "Watch a colour sequence and tap it back.",
+    tileflip: "Match all pairs in a 4×4 grid.",
+    stroop: "Tap the ink colour, not the word, for a streak.",
+    schulte: "Tap the numbers in ascending order.",
+    lightsout: "Tap each lit light to turn it off.",
+    minisudoku: "Fill a 4×4 Sudoku using 1–4.",
+    slidepuzzle: "Slide the tiles back into order.",
+    breakout: "Clear the bricks with a draggable paddle.",
+    flappy: "Tap to fly through the gaps.",
+    sortbars: "Tap two bars to swap them into order.",
+    rhythm: "Tap along with the flashing beat.",
+    sliders: "Match the target RGB colour with three sliders.",
+    game2048: "Slide tiles to reach the target tile.",
+    snake: "Eat apples without crashing.",
+    whac: "Hit moles.",
+    dino: "Jump over obstacles; hold for a higher jump.",
+  };
+
+  function paramConfig(type) {
+    return CHALLENGE_PARAMS[type] || null;
+  }
+
+  function defaultParam(type, fallback) {
+    const cfg = paramConfig(type);
+    if (!cfg) return undefined;
+    const raw = fallback ?? cfg.def;
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : cfg.def;
+  }
+
+  function normalizePlanItem(item, fallbackType = "math") {
+    const raw = typeof item === "string" ? { type: item } : (item || {});
+    let type = raw.type || fallbackType || "math";
+    let legacy = null;
+    const match = /^pattern([369])$/.exec(type);
+    if (match) {
+      type = "pattern";
+      legacy = Number(match[1]);
+    }
+    if (!paramConfig(type)) return { type };
+    const value = raw.param ?? raw.size ?? legacy;
+    return { type, param: defaultParam(type, value) };
+  }
+
   function planValueToDescriptor(value) {
-    const match = /^pattern([369])$/.exec(value || "");
-    if (match) return { type: "pattern", size: Number(match[1]) };
-    return { type: value || "math" };
+    return normalizePlanItem({ type: value || "math" });
   }
 
   function descriptorToValue(item) {
     if (!item) return "math";
-    if (item.type === "pattern") return `pattern${item.size || 3}`;
+    if (item.type === "pattern") return "pattern";
     return item.type || "math";
   }
 
@@ -342,41 +436,94 @@
     ).join("");
   }
 
-  function ensureChallengePlan(count) {
-    if (!Array.isArray(S.challengePlan)) S.challengePlan = [];
-    const fallback = S.challengePlan[S.challengePlan.length - 1] || { type: "math" };
-    while (S.challengePlan.length < count) {
-      S.challengePlan.push({ ...fallback });
+  function paramControlHtml(type, value) {
+    const cfg = paramConfig(type);
+    if (!cfg) return "";
+    const current = defaultParam(type, value);
+    if (cfg.options) {
+      return `<select class="plan-param" data-param-control aria-label="${esc(cfg.label)}" title="${esc(cfg.label)}">` +
+        cfg.options.map((option) =>
+          `<option value="${option}"${Number(option) === Number(current) ? " selected" : ""}>${option}</option>`
+        ).join("") + "</select>";
     }
-    if (S.challengePlan.length > count) S.challengePlan.length = count;
+    return `<input class="plan-param" type="number" data-param-control min="${cfg.min}" max="${cfg.max}" step="${cfg.step}" value="${current}" aria-label="${esc(cfg.label)}" title="${esc(cfg.label)}">`;
   }
 
-  function renderChallengePlan(count) {
+  function ensureChallengePlan(count, randomOrder = false) {
+    if (!Array.isArray(S.challengePlan)) S.challengePlan = [];
+    S.challengePlan = S.challengePlan.map((item) => normalizePlanItem(item));
+    if (!S.challengePlan.length) S.challengePlan = [normalizePlanItem({ type: "math" })];
+    if (!randomOrder) {
+      const fallback = normalizePlanItem(S.challengePlan[S.challengePlan.length - 1] || { type: "math" });
+      while (S.challengePlan.length < count) S.challengePlan.push({ ...fallback });
+      if (S.challengePlan.length > count) S.challengePlan.length = count;
+    }
+  }
+
+  function renderChallengePlan(count, randomOrder = false) {
     const host = $("#challenge-plan-list");
     if (!host) return;
-    ensureChallengePlan(count);
-    host.innerHTML = S.challengePlan.map((item, index) => `
+    ensureChallengePlan(count, randomOrder);
+    const items = randomOrder ? S.challengePlan : S.challengePlan.slice(0, count);
+    host.innerHTML = items.map((item, index) => {
+      const type = item.type || "math";
+      const param = descriptorParamValue(item);
+      const remove = randomOrder
+        ? `<button class="btn ghost tiny plan-remove" type="button" data-plan-move="remove" data-plan-index="${index}"${items.length <= 1 ? " disabled" : ""} aria-label="Remove challenge">✕</button>`
+        : "";
+      return `
       <div class="plan-step" data-plan-index="${index}">
         <span class="plan-order">${index + 1}</span>
         <select data-plan-type aria-label="Challenge ${index + 1}">${planOptionsHtml(descriptorToValue(item))}</select>
+        ${paramControlHtml(type, param)}
         <button class="btn ghost tiny" type="button" data-plan-move="up" data-plan-index="${index}"${index === 0 ? " disabled" : ""} aria-label="Move up">↑</button>
-        <button class="btn ghost tiny" type="button" data-plan-move="down" data-plan-index="${index}"${index === count - 1 ? " disabled" : ""} aria-label="Move down">↓</button>
-      </div>`).join("");
+        <button class="btn ghost tiny" type="button" data-plan-move="down" data-plan-index="${index}"${index === items.length - 1 ? " disabled" : ""} aria-label="Move down">↓</button>
+        ${remove}
+      </div>`;
+    }).join("");
+  }
+
+  function descriptorParamValue(item) {
+    const type = item?.type || "math";
+    if (!paramConfig(type)) return undefined;
+    return defaultParam(type, item?.param ?? item?.size);
+  }
+
+  function syncPlanFromDom() {
+    const host = $("#challenge-plan-list");
+    if (!host) return;
+    $$("[data-plan-index]", host).forEach((row) => {
+      const index = Number(row.dataset.planIndex);
+      const typeSelect = row.querySelector("[data-plan-type]");
+      const paramControl = row.querySelector("[data-param-control]");
+      const type = typeSelect?.value || "math";
+      const item = { type };
+      if (paramConfig(type)) {
+        const fallback = descriptorParamValue(S.challengePlan[index]);
+        const value = paramControl ? Number(paramControl.value) : fallback;
+        item.param = Number.isFinite(value) ? value : defaultParam(type);
+      }
+      S.challengePlan[index] = item;
+    });
   }
 
   function currentChallengePlan() {
+    const randomOrder = $("#alarm-challenge-order")?.value === "random";
     const count = Math.max(1, Math.min(10, Number($("#alarm-challenge-count").value) || 1));
-    if (count <= 1) {
-      return [planValueToDescriptor($("#alarm-challenge-type").value)];
-    }
-    ensureChallengePlan(count);
-    $("#challenge-plan-list")?.querySelectorAll("[data-plan-index]").forEach((row) => {
-      const index = Number(row.dataset.planIndex);
-      const select = row.querySelector("[data-plan-type]");
-      if (select && index < S.challengePlan.length) {
-        S.challengePlan[index] = planValueToDescriptor(select.value);
+    if (!randomOrder && count <= 1) {
+      const type = $("#alarm-challenge-type")?.value || "math";
+      const item = { type };
+      if (paramConfig(type)) {
+        const control = $("#single-param-host [data-param-control]");
+        const fallback = descriptorParamValue(S.challengePlan?.[0]);
+        const value = control ? Number(control.value) : fallback;
+        item.param = Number.isFinite(value) ? value : defaultParam(type);
       }
-    });
+      S.challengePlan = [item];
+      return [item];
+    }
+    syncPlanFromDom();
+    if (randomOrder) return S.challengePlan.slice();
     return S.challengePlan.slice(0, count);
   }
 
@@ -549,6 +696,29 @@
     $("#slug-preview").textContent = preview;
   }
 
+  function updateRandomLimits(planLength, count, randomOrder) {
+    const randomMin = $("#alarm-random-min");
+    const randomMax = $("#alarm-random-max");
+    if (!randomOrder) {
+      randomMin.max = String(count);
+      randomMax.max = String(count);
+      randomMin.value = String(count);
+      randomMax.value = String(count);
+      return;
+    }
+    const limit = Math.max(1, Math.min(10, planLength || 1));
+    randomMin.max = String(limit);
+    randomMax.max = String(limit);
+    let min = Number(randomMin.value) || 1;
+    let max = Number(randomMax.value) || min;
+    if (min < 1) min = 1;
+    if (min > limit) min = limit;
+    if (max < min) max = min;
+    if (max > limit) max = limit;
+    randomMin.value = String(min);
+    randomMax.value = String(max);
+  }
+
   function updateChallengeOptions() {
     const mode = $('input[name="mode"]:checked')?.value || "standard";
     const challenge = mode === "challenge";
@@ -563,56 +733,94 @@
     const count = Math.max(1, Math.min(10, Number($("#alarm-challenge-count").value) || 1));
     const randomOrder = $("#alarm-challenge-order").value === "random";
     $("#random-range-field").hidden = !randomOrder;
-    const randomMin = $("#alarm-random-min");
-    const randomMax = $("#alarm-random-max");
-    randomMin.max = String(count);
-    randomMax.max = String(count);
-    if (Number(randomMin.value) > count) randomMin.value = "1";
-    if (Number(randomMax.value) > count) randomMax.value = String(count);
-    if (Number(randomMin.value) > Number(randomMax.value)) {
-      randomMax.value = randomMin.value;
+    const single = !randomOrder && count <= 1;
+    $("#single-challenge-type-field").hidden = !single;
+    $("#challenge-plan-wrap").hidden = single;
+    const addButton = $("#challenge-plan-add");
+    if (addButton) addButton.hidden = !randomOrder;
+    const planTitle = $("#challenge-plan-title");
+    const planHint = $("#challenge-plan-hint");
+    if (planTitle) planTitle.textContent = randomOrder ? "Challenge pool" : "Challenge order";
+    if (planHint) {
+      planHint.textContent = randomOrder
+        ? "Add every challenge that may be picked. Each person gets the random count above from this pool."
+        : "Each selected person passes these challenges from top to bottom. Use ↑ / ↓ to reorder.";
     }
-    const multi = count > 1;
-    $("#single-challenge-type-field").hidden = multi;
-    $("#challenge-plan-wrap").hidden = !multi;
-    if (!multi && S.challengePlan?.length) {
-      $("#alarm-challenge-type").value = descriptorToValue(S.challengePlan[0]);
+    if (single) {
+      const desc = normalizePlanItem(S.challengePlan?.[0] || { type: $("#alarm-challenge-type").value || "math" });
+      S.challengePlan = [desc];
+      $("#alarm-challenge-type").value = descriptorToValue(desc);
+      const host = $("#single-param-host");
+      if (host) host.innerHTML = paramControlHtml(desc.type, descriptorParamValue(desc));
+    } else {
+      renderChallengePlan(count, randomOrder);
     }
-    renderChallengePlan(count);
+    const plan = currentChallengePlan();
+    const planLength = randomOrder ? plan.length : count;
+    updateRandomLimits(planLength, count, randomOrder);
 
-    const type = multi ? S.challengePlan[0]?.type : planValueToDescriptor($("#alarm-challenge-type").value).type;
-    const patternSize = multi
-      ? S.challengePlan[0]?.size
-      : planValueToDescriptor($("#alarm-challenge-type").value).size;
-    const questions = S.data?.questions || [];
+    const first = plan[0] || { type: "math" };
+    const type = first.type || "math";
+    const param = descriptorParamValue(first);
+    const questions = S.data?.question_counts || {};
     const hint = $("#challenge-type-hint");
-    if (multi) {
+    if (randomOrder) {
+      hint.textContent = `Each person gets ${count} random challenge${count === 1 ? "" : "s"} from the ${planLength}-entry pool below.`;
+    } else if (count > 1) {
       hint.textContent = `A different challenge can be used for each of the ${count} steps.`;
     } else if (type === "text" || type === "choice" || type === "random_choice") {
       const poolKind = type === "random_choice" ? "choice" : type;
-      const poolCount = poolKind === "choice"
-        ? questions.filter((q) => q.kind === "choice").length
-        : questions.filter((q) => (q.kind || "text") === "text").length;
+      const poolCount = Number(questions[poolKind] || 0);
       hint.textContent = poolCount
         ? (type === "random_choice"
           ? `A random sequence from ${poolCount} multiple-choice questions is shared by the session.`
           : `${poolCount} ${poolKind === "choice" ? "multiple-choice" : "text"} question${poolCount === 1 ? "" : "s"} available.`)
-        : `No ${poolKind === "choice" ? "multiple-choice" : "text"} questions yet — add one in Challenges.`;
+        : `No ${poolKind === "choice" ? "multiple-choice" : "text"} questions yet — add or import one in Challenges.`;
     } else if (type === "color") {
       hint.textContent = "Each person gets a target swatch and four colours to choose from.";
     } else if (type === "pattern") {
-      hint.textContent = `Each person paints a ${patternSize || 3}×${patternSize || 3} target pattern.`;
+      hint.textContent = `Each person paints a ${param || 3}×${param || 3} target pattern.`;
     } else if (type === "hold") {
       hint.textContent = "Hold the on-screen button for five seconds.";
     } else if (type === "typing") {
       hint.textContent = "Type a generated phrase exactly. Copy and paste are disabled.";
     } else if (type === "dice") {
       hint.textContent = "Roll a die and match the target; the fifth try is guaranteed.";
+    } else if (CHALLENGE_TYPE_HINT[type]) {
+      const cfg = paramConfig(type);
+      const suffix = cfg ? ` ${cfg.label}: ${param}.` : "";
+      hint.textContent = CHALLENGE_TYPE_HINT[type] + suffix;
     } else {
       hint.textContent = "Arithmetic generated per person.";
     }
     updateParticipantCount();
     updateSlugPreview();
+  }
+
+  function renderAlarmMusicPool(selectedIds) {
+    const host = $("#alarm-music-pool");
+    if (!host) return;
+    const selected = new Set((selectedIds || []).map(Number));
+    const tracks = S.data?.music || [];
+    host.innerHTML = tracks.length
+      ? tracks.map((track) => `
+        <label class="pick-user${selected.has(track.id) ? " checked" : ""}">
+          <input type="checkbox" value="${track.id}"${selected.has(track.id) ? " checked" : ""}>
+          <span>${esc(track.name)}</span>
+        </label>`).join("")
+      : `<span class="picker-empty">No uploaded music yet.</span>`;
+  }
+
+  function selectedAlarmMusicPool() {
+    return $$("#alarm-music-pool input:checked").map((input) => Number(input.value));
+  }
+
+  function updateAlarmMusicMode() {
+    const random = Boolean($("#alarm-music-random")?.checked);
+    const host = $("#alarm-music-pool");
+    if (host) host.hidden = !random;
+    const select = $("#alarm-music");
+    if (select) select.disabled = random;
   }
 
   function openAlarmDialog(alarm) {
@@ -635,14 +843,14 @@
     $("#alarm-completion").value = alarm?.completion_mode || "all";
     $("#alarm-target").value = alarm?.target_count || 1;
     const count = Number(alarm?.challenge_count || 1);
+    const randomOrder = (alarm?.challenge_order || "fixed") === "random";
     const savedPlan = Array.isArray(alarm?.challenge_plan) && alarm.challenge_plan.length
-      ? alarm.challenge_plan.map((item) => ({ ...item }))
-      : Array.from({ length: count }, () => ({
+      ? alarm.challenge_plan.map((item) => normalizePlanItem(item))
+      : Array.from({ length: randomOrder ? 1 : count }, () => normalizePlanItem({
         type: alarm?.challenge_type || "math",
-        ...(alarm?.challenge_type === "pattern" ? { size: 3 } : {}),
       }));
-    S.challengePlan = savedPlan.slice(0, count);
-    ensureChallengePlan(count);
+    S.challengePlan = randomOrder ? savedPlan : savedPlan.slice(0, count);
+    ensureChallengePlan(count, randomOrder);
     $("#alarm-challenge-type").value = descriptorToValue(S.challengePlan[0]);
     $("#alarm-finish-beep").checked = Boolean(alarm?.finish_beep);
     $("#alarm-muted").checked = Boolean(alarm?.muted);
@@ -663,6 +871,9 @@
     $("#alarm-music").innerHTML = '<option value="">Built-in beep</option>' +
       (S.data?.music || []).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
     $("#alarm-music").value = alarm?.music_id ? String(alarm.music_id) : "";
+    $("#alarm-music-random").checked = Boolean(alarm?.music_random);
+    renderAlarmMusicPool(alarm?.music_ids || []);
+    updateAlarmMusicMode();
 
     updateChallengeOptions();
     if (typeof dialog.showModal === "function") dialog.showModal();
@@ -702,25 +913,24 @@
         return;
       }
       const randomOrder = $("#alarm-challenge-order").value === "random";
+      const plan = currentChallengePlan();
       const rmin = Number($("#alarm-random-min").value);
       const rmax = Number($("#alarm-random-max").value);
+      const poolLimit = Math.min(10, plan.length);
       if (
         randomOrder
         && (!Number.isInteger(rmin) || !Number.isInteger(rmax)
-          || rmin < 1 || rmax < rmin || rmax > challengeCount)
+          || rmin < 1 || rmax < rmin || rmax > poolLimit)
       ) {
-        error.textContent = "Random range must be within 1 and Challenges per person.";
+        error.textContent = "Random range must be within 1 and the challenge pool.";
         return;
       }
-      const plan = currentChallengePlan();
+      const questionCounts = S.data?.question_counts || {};
       for (const step of plan) {
         if (!["text", "choice", "random_choice"].includes(step.type)) continue;
         const poolKind = step.type === "random_choice" ? "choice" : step.type;
-        const available = (S.data?.questions || []).filter(
-          (q) => (q.kind || "text") === poolKind
-        ).length;
-        if (!available) {
-          error.textContent = "Add a question of this type in the Challenges tab first.";
+        if (Number(questionCounts[poolKind] || 0) < 1) {
+          error.textContent = "Add or import a question of this type in the Challenges tab first.";
           return;
         }
       }
@@ -736,6 +946,13 @@
       error.textContent = "Shortlink must be 3-40 characters: a-z, 0-9, - or _.";
       return;
     }
+    const musicRandom = Boolean($("#alarm-music-random").checked);
+    const musicIds = selectedAlarmMusicPool();
+    if (musicRandom && !musicIds.length) {
+      error.textContent = "Select at least one track for random music.";
+      return;
+    }
+    const finalPlan = mode === "challenge" ? currentChallengePlan() : [];
     const payload = {
       label,
       time,
@@ -750,14 +967,18 @@
       participants,
       completion_mode: completionMode,
       target_count: completionMode === "count" ? target : 1,
-      challenge_type: currentChallengePlan()[0]?.type || "math",
-      challenge_plan: currentChallengePlan(),
+      challenge_type: finalPlan[0]?.type || "math",
+      challenge_plan: finalPlan,
       challenge_order: $("#alarm-challenge-order").value,
       challenge_random_min: Number($("#alarm-random-min").value) || 1,
       challenge_random_max: Number($("#alarm-random-max").value) || 1,
       finish_beep: $("#alarm-finish-beep").checked,
       muted: $("#alarm-muted").checked,
-      music_id: $("#alarm-music").value ? Number($("#alarm-music").value) : null,
+      music_id: musicRandom
+        ? null
+        : ($("#alarm-music").value ? Number($("#alarm-music").value) : null),
+      music_random: musicRandom,
+      music_ids: musicRandom ? musicIds : [],
       slug,
     };
     const save = $("#alarm-save");
@@ -876,11 +1097,31 @@
   // ------------------------------------------------------------ questions
   function renderQuestions(data) {
     const questions = data.questions || [];
-    const sig = sigOf(questions);
-    $("#question-count").textContent = `${questions.length} question${questions.length === 1 ? "" : "s"}`;
+    const sets = data.question_sets || [];
+    const counts = data.question_counts || {};
+    const total = Number(counts.text || 0) + Number(counts.choice || 0);
+    const sig = sigOf({ questions, sets, counts });
+    $("#question-count").textContent =
+      `${total} question${total === 1 ? "" : "s"} · ${sets.length} set${sets.length === 1 ? "" : "s"}`;
     $("#questions-empty").hidden = questions.length > 0;
+    const setsEmpty = $("#question-sets-empty");
+    if (setsEmpty) setsEmpty.hidden = sets.length > 0;
     if (S.sig.questions === sig) return;
     S.sig.questions = sig;
+    const setsHost = $("#question-sets-list");
+    if (setsHost) {
+      setsHost.innerHTML = sets.map((item) => `
+        <li class="music-item question-set-item" data-set-id="${item.id}">
+          <div class="track-info">
+            <div class="track-name">${esc(item.name)}</div>
+            <div class="track-meta">${Number(item.question_count || 0)} questions · ${esc(item.kind || "choice")}</div>
+          </div>
+          <div class="music-actions">
+            <button class="btn ghost tiny" type="button" data-set-action="rename">Rename</button>
+            <button class="btn danger tiny" type="button" data-set-action="delete">Delete</button>
+          </div>
+        </li>`).join("");
+    }
     $("#questions-body").innerHTML = questions.map((q) => {
       const kind = q.kind === "choice"
         ? `<span class="badge warn">Choice</span>`
@@ -1019,28 +1260,37 @@
   const PREVIEW_TYPES = [
     ["math", "Generated maths"], ["text", "Text question"],
     ["choice", "Multiple choice"], ["random_choice", "Random multiple choice"],
-    ["color", "Colour match"], ["pattern3", "Pattern paint 3×3"],
-    ["pattern6", "Pattern paint 6×6"], ["pattern9", "Pattern paint 9×9"],
+    ["color", "Colour match"], ["pattern", "Pattern paint"],
     ["hold", "Button hold"], ["typing", "Typing test"], ["dice", "Roll dice"],
     ["game2048", "2048"], ["snake", "Snake"], ["whac", "Whac-A-Mole"],
-    ["dino", "Dino run"],
+    ["dino", "Dino run"], ["simon", "Simon Says"], ["tileflip", "Tile flip"],
+    ["stroop", "Stroop test"], ["schulte", "Schulte grid"],
+    ["lightsout", "Lights Out"], ["minisudoku", "Mini Sudoku"],
+    ["slidepuzzle", "Sliding puzzle"], ["breakout", "Brick breaker"],
+    ["flappy", "Flappy tap"], ["sortbars", "Sort bars"],
+    ["rhythm", "Rhythm tap"], ["sliders", "Slider mix"],
   ];
 
   function renderChallengePreviews() {
     const host = $("#challenge-preview-list");
-    if (!host) return;
+    if (!host || host.childElementCount) return;
     host.innerHTML = PREVIEW_TYPES.map(([type, label]) => `
       <div class="preview-row">
-        <span>${label}</span>
+        <span class="preview-label">${label}</span>
+        ${paramConfig(type) ? paramControlHtml(type, defaultParam(type)) : ""}
         <button class="btn ghost tiny" type="button" data-preview-type="${type}">Play</button>
       </div>`).join("");
   }
 
-  async function playChallengePreview(type) {
+  async function playChallengePreview(type, param) {
     const win = window.open("about:blank", "_blank");
     try {
+      const body = { type };
+      if (paramConfig(type) && Number.isFinite(Number(param))) {
+        body.param = Number(param);
+      }
       const data = await api("/api/challenges/preview", {
-        method: "POST", body: { type },
+        method: "POST", body,
       });
       if (win) {
         win.opener = null;
@@ -1061,7 +1311,7 @@
     error.textContent = "";
     const file = input.files?.[0];
     if (!file) { error.textContent = "Choose a CSV file."; return; }
-    if (file.size > 2 * 1024 * 1024) {
+    if (file.size > 8 * 1024 * 1024) {
       error.textContent = "That CSV is too large.";
       return;
     }
@@ -1070,15 +1320,54 @@
     button.textContent = "Importing…";
     try {
       const csv = await file.text();
-      const data = await api("/api/questions/import", { method: "POST", body: { csv } });
+      const nameInput = $("#question-set-name");
+      const setName = (nameInput?.value || "").trim()
+        || file.name.replace(/\.[^.]+$/, "");
+      const data = await api("/api/questions/import", {
+        method: "POST", body: { csv, name: setName },
+      });
       input.value = "";
+      if (nameInput) nameInput.value = "";
       await refresh();
-      toast(`${data.imported} question${data.imported === 1 ? "" : "s"} imported`);
+      toast(`${data.imported} question${data.imported === 1 ? "" : "s"} imported into ${data.question_set?.name || "a set"}`);
     } catch (err) {
       error.textContent = err.message;
     } finally {
       button.disabled = false;
-      button.textContent = "Import questions";
+      button.textContent = "Import question set";
+    }
+  }
+
+  async function questionSetAction(button) {
+    const row = button.closest("[data-set-id]");
+    const id = Number(row?.dataset.setId);
+    if (!id) return;
+    const item = (S.data?.question_sets || []).find((entry) => entry.id === id);
+    if (!item) return;
+    if (button.dataset.setAction === "rename") {
+      const name = window.prompt("Question set name:", item.name);
+      if (!name || !name.trim()) return;
+      try {
+        await api(`/api/question-sets/${id}`, {
+          method: "PUT", body: { name: name.trim() },
+        });
+        await refresh();
+        toast("Set renamed");
+      } catch (err) { toast(err.message, "error"); }
+      return;
+    }
+    if (button.dataset.setAction === "delete") {
+      const ok = await confirmAction({
+        title: `Delete “${item.name}”?`,
+        text: `${item.question_count || 0} questions in this set will be removed. This cannot be undone.`,
+        confirmLabel: "Delete set",
+      });
+      if (!ok) return;
+      try {
+        await api(`/api/question-sets/${id}`, { method: "DELETE" });
+        await refresh();
+        toast("Question set deleted");
+      } catch (err) { toast(err.message, "error"); }
     }
   }
 
@@ -1126,9 +1415,10 @@
 
   function renderMusic(data) {
     const tracks = data.music || [];
+    const finishSounds = data.finish_sounds || [];
     const preview = data.music_preview || {};
-    const finishId = data.settings?.finish_beep_music_id || "";
-    const sig = sigOf(tracks) + sigOf(preview) + String(finishId);
+    const finishId = data.settings?.finish_beep_sound_id || "";
+    const sig = sigOf(tracks) + sigOf(finishSounds) + sigOf(preview) + String(finishId);
     $("#music-count").textContent = `${tracks.length} track${tracks.length === 1 ? "" : "s"}`;
     $("#music-empty").hidden = tracks.length > 0;
     const previewError = $("#music-preview-error");
@@ -1138,9 +1428,25 @@
     const finishSelect = $("#finish-beep-music");
     if (finishSelect) {
       finishSelect.innerHTML = '<option value="">Built-in finish chime</option>' +
-        tracks.map((track) => `<option value="${track.id}">${esc(track.name)}</option>`).join("");
+        finishSounds.map((sound) => `<option value="${sound.id}">${esc(sound.name)}</option>`).join("");
       finishSelect.value = String(finishId || "");
     }
+    const soundsList = $("#finish-sounds-list");
+    if (soundsList) {
+      soundsList.innerHTML = finishSounds.map((sound) => `
+        <li class="music-item" data-id="${sound.id}">
+          <div class="track-info">
+            <div class="track-name">${esc(sound.name)}</div>
+            <div class="track-meta">${esc(formatBytes(sound.size))} · ${esc(sound.mime || "audio")}</div>
+          </div>
+          <audio controls preload="none" src="${esc(sound.file_url)}"></audio>
+          <div class="music-actions">
+            <button class="btn danger tiny" type="button" data-finish-sound-action="delete">Delete</button>
+          </div>
+        </li>`).join("");
+    }
+    const soundsEmpty = $("#finish-sounds-empty");
+    if (soundsEmpty) soundsEmpty.hidden = finishSounds.length > 0;
     $("#music-list").innerHTML = tracks.map((track) => {
       const playing = Boolean(preview.playing && preview.music_id === track.id);
       return `
@@ -1199,6 +1505,63 @@
       button.disabled = false;
       button.textContent = "Upload music";
     }
+  }
+
+  async function uploadFinishSound(event) {
+    event.preventDefault();
+    const input = $("#finish-sound-file");
+    const error = $("#finish-sound-error");
+    error.textContent = "";
+    const file = input.files?.[0];
+    if (!file) { error.textContent = "Choose an audio file."; return; }
+    if (file.size > 5 * 1024 * 1024) {
+      error.textContent = "That finish sound is larger than 5 MB.";
+      return;
+    }
+    const display = $("#finish-sound-name").value.trim();
+    const button = $("#finish-sound-upload");
+    button.disabled = true;
+    button.textContent = "Uploading…";
+    try {
+      const url = `/api/finish-sounds?name=${encodeURIComponent(file.name)}${display ? `&display=${encodeURIComponent(display)}` : ""}`;
+      const res = await fetch(url, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          "X-Unzzz-Csrf": "1",
+        },
+        body: file,
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_err) { /* noop */ }
+      if (res.status === 401) { showAuth("login"); return; }
+      if (!res.ok || !data?.ok) throw new Error(data?.error || "Upload failed");
+      input.value = "";
+      $("#finish-sound-name").value = "";
+      await refresh();
+      toast("Finish sound uploaded");
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Upload finish sound";
+    }
+  }
+
+  async function deleteFinishSound(id) {
+    const sound = (S.data?.finish_sounds || []).find((item) => item.id === id);
+    const ok = await confirmAction({
+      title: `Delete ${sound ? sound.name : "this finish sound"}?`,
+      text: "The sound file is removed from the server.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/finish-sounds/${id}`, { method: "DELETE" });
+      await refresh();
+      toast("Finish sound deleted");
+    } catch (err) { toast(err.message, "error"); }
   }
 
   async function testServerMusic(id) {
@@ -1410,6 +1773,8 @@
       $("#setting-target-volume").value = String(data.volume?.target ?? 80);
       $("#about-version").textContent = data.version;
       $("#about-data").textContent = data.system.data_dir;
+      const themeSelect = $("#setting-theme");
+      if (themeSelect) themeSelect.value = data.settings.ui_theme || "green";
       S.settingsLoaded = true;
     }
     $("#audio-backend").textContent = data.audio.backend;
@@ -1611,9 +1976,9 @@
     const select = $("#finish-beep-music");
     if (!select) return;
     try {
-      await api("/api/music/finish-beep", {
+      await api("/api/finish-sounds/select", {
         method: "POST",
-        body: { music_id: select.value ? Number(select.value) : null },
+        body: { sound_id: select.value ? Number(select.value) : null },
       });
       S.settingsLoaded = false;
       await refresh();
@@ -1638,6 +2003,50 @@
     }
   }
 
+  async function saveTheme(event) {
+    if (event) event.preventDefault();
+    const error = $("#settings-error");
+    if (error) error.textContent = "";
+    try {
+      await api("/api/settings", {
+        method: "POST",
+        body: {
+          timezone: $("#setting-timezone").value.trim(),
+          base_url: $("#setting-baseurl").value.trim(),
+          audio_backend: selectedAudioBackend(),
+          audio_device: $("#setting-audio-device").value,
+          link_retention_minutes: Number($("#setting-link-retention").value),
+          target_volume: Number($("#setting-target-volume").value),
+          ui_theme: $("#setting-theme").value,
+        },
+      });
+      S.settingsLoaded = false;
+      await refresh();
+      toast("Theme saved");
+    } catch (err) {
+      if (error) error.textContent = err.message;
+      toast(err.message, "error");
+    }
+  }
+
+  async function testFinishBeep() {
+    const select = $("#finish-beep-music");
+    if (!select) return;
+    const button = $("#finish-beep-test");
+    if (button) { button.disabled = true; button.textContent = "Playing…"; }
+    try {
+      await api("/api/finish-sounds/test", {
+        method: "POST",
+        body: { sound_id: select.value ? Number(select.value) : null },
+      });
+      toast("Finish beep played");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      if (button) { button.disabled = false; button.textContent = "Test on server"; }
+    }
+  }
+
   async function saveSettings(event) {
     event.preventDefault();
     const error = $("#settings-error");
@@ -1652,6 +2061,8 @@
           audio_device: $("#setting-audio-device").value,
           link_retention_minutes: Number($("#setting-link-retention").value),
           target_volume: Number($("#setting-target-volume").value),
+          ...(document.querySelector("#setting-theme")
+            ? { ui_theme: $("#setting-theme").value } : {}),
         },
       });
       S.settingsLoaded = false;
@@ -1770,14 +2181,14 @@
         if (canSnooze && snoozesLeft > 0) {
           actions.push(`<button class="btn ghost" type="button" data-action="snooze" data-id="${event.id}">Snooze ${event.snooze_minutes} min (${snoozesLeft} left)</button>`);
         }
-        if (!challenge) {
-          actions.push(`<button class="btn stop" type="button" data-action="stop" data-id="${event.id}">Stop alarm</button>`);
-        } else {
+        if (challenge) {
           actions.push(`<button class="btn danger" type="button" data-action="force" data-id="${event.id}">Emergency stop</button>`);
         }
       } else if (event.state === "snoozed") {
         actions.push(`<span class="ring-waiting">Rings again ${event.snooze_until ? "at " + fmtHM(event.snooze_until) : "soon"}</span>`);
-        actions.push(`<button class="btn ghost" type="button" data-action="stop" data-id="${event.id}">Cancel snooze</button>`);
+        if (challenge) {
+          actions.push(`<button class="btn ghost" type="button" data-action="stop" data-id="${event.id}">Cancel snooze</button>`);
+        }
       }
 
       const finishNote = event.total === 1
@@ -1799,7 +2210,7 @@
             </div>
             ${links}
             ${event.answered < target ? `<div class="ring-waiting">Each person opens their own shortlink and answers the question. ${esc(finishNote)}</div>` : ""}
-          ` : `<div class="ring-waiting">Stop it from here${canSnooze ? ", or snooze if you need a few more minutes" : ""}.</div>`}
+          ` : `<div class="ring-waiting">Open the alarm link and hold the stop button${canSnooze ? "; snooze is also available here" : ""}.</div>`}
           <div class="ring-actions">${actions.join("")}</div>
         </div>`;
     }).join("");
@@ -1906,7 +2317,7 @@
           : (live.total === 1
             ? "One user must answer; snooze is allowed for this single-user challenge."
             : "All selected users must answer before the sound stops."))
-        : "Stop or snooze from the ringing card below.";
+        : "Open the alarm link and hold the stop button to stop it.";
     } else {
       const nextCount = next?.participants?.length || 0;
       $("#answered-ratio").textContent = next?.mode === "challenge"
@@ -1922,7 +2333,7 @@
           ? (nextCount === 1
             ? "A single-user challenge can be snoozed as well as answered."
             : "When it rings, each selected user gets a private shortlink.")
-          : "Standard alarms stop or snooze from this panel.";
+          : "Standard alarms stop from their link with a long press; snooze stays available here.";
     }
 
     $$(".ring-elapsed[data-ts]").forEach((el) => {
@@ -1981,22 +2392,72 @@
     $("#alarm-random-min").addEventListener("input", updateChallengeOptions);
     $("#alarm-random-max").addEventListener("input", updateChallengeOptions);
     $("#alarm-challenge-type").addEventListener("change", () => {
-      S.challengePlan = [planValueToDescriptor($("#alarm-challenge-type").value)];
+      const type = $("#alarm-challenge-type").value;
+      S.challengePlan = [normalizePlanItem({ type })];
+      updateChallengeOptions();
+    });
+    $("#single-param-host").addEventListener("input", (event) => {
+      if (!event.target.matches("[data-param-control]")) return;
+      const item = normalizePlanItem(S.challengePlan?.[0] || { type: $("#alarm-challenge-type").value });
+      item.param = Number(event.target.value);
+      S.challengePlan = [item];
+    });
+    $("#alarm-music-random").addEventListener("change", updateAlarmMusicMode);
+    $("#alarm-music-pool").addEventListener("change", (event) => {
+      const label = event.target.closest(".pick-user");
+      if (label) label.classList.toggle("checked", event.target.checked);
+    });
+    $("#challenge-plan-add").addEventListener("click", () => {
+      if (S.challengePlan.length >= 30) {
+        toast("The challenge pool already has 30 entries", "error");
+        return;
+      }
+      syncPlanFromDom();
+      S.challengePlan.push(normalizePlanItem({ type: "math" }));
+      updateChallengeOptions();
     });
     $("#challenge-plan-list").addEventListener("change", (event) => {
       const row = event.target.closest("[data-plan-index]");
       if (!row) return;
       const index = Number(row.dataset.planIndex);
-      S.challengePlan[index] = planValueToDescriptor(event.target.value);
+      if (event.target.matches("[data-plan-type]")) {
+        const type = event.target.value;
+        S.challengePlan[index] = normalizePlanItem({ type });
+        updateChallengeOptions();
+        return;
+      }
+      if (event.target.matches("[data-param-control]")) {
+        const item = normalizePlanItem(S.challengePlan[index]);
+        item.param = Number(event.target.value);
+        S.challengePlan[index] = item;
+      }
+    });
+    $("#challenge-plan-list").addEventListener("input", (event) => {
+      if (!event.target.matches("[data-param-control]")) return;
+      const row = event.target.closest("[data-plan-index]");
+      if (!row) return;
+      const index = Number(row.dataset.planIndex);
+      const item = normalizePlanItem(S.challengePlan[index]);
+      item.param = Number(event.target.value);
+      S.challengePlan[index] = item;
     });
     $("#challenge-plan-list").addEventListener("click", (event) => {
       const btn = event.target.closest("[data-plan-move]");
       if (!btn) return;
       const index = Number(btn.dataset.planIndex);
-      const target = btn.dataset.planMove === "up" ? index - 1 : index + 1;
+      const action = btn.dataset.planMove;
+      if (action === "remove") {
+        if (S.challengePlan.length <= 1) return;
+        syncPlanFromDom();
+        S.challengePlan.splice(index, 1);
+        updateChallengeOptions();
+        return;
+      }
+      const target = action === "up" ? index - 1 : index + 1;
       if (target < 0 || target >= S.challengePlan.length) return;
+      syncPlanFromDom();
       [S.challengePlan[index], S.challengePlan[target]] = [S.challengePlan[target], S.challengePlan[index]];
-      renderChallengePlan(S.challengePlan.length);
+      updateChallengeOptions();
     });
     $("#links-list").addEventListener("click", (event) => {
       const btn = event.target.closest("button[data-link-action]");
@@ -2010,7 +2471,10 @@
     $("#question-option-add").addEventListener("click", addQuestionOption);
     $("#challenge-preview-list").addEventListener("click", (event) => {
       const btn = event.target.closest("[data-preview-type]");
-      if (btn) playChallengePreview(btn.dataset.previewType);
+      if (!btn) return;
+      const row = btn.closest(".preview-row");
+      const control = row?.querySelector("[data-param-control]");
+      playChallengePreview(btn.dataset.previewType, control ? control.value : undefined);
     });
     $("#question-option-list").addEventListener("click", (event) => {
       const button = event.target.closest("[data-remove-option]");
@@ -2024,6 +2488,10 @@
       const btn = event.target.closest("button[data-question-action]");
       if (btn) questionAction(btn);
     });
+    $("#question-sets-list").addEventListener("click", (event) => {
+      const btn = event.target.closest("button[data-set-action]");
+      if (btn) questionSetAction(btn);
+    });
 
     $("#music-form").addEventListener("submit", uploadMusic);
     $("#music-list").addEventListener("click", (event) => {
@@ -2034,6 +2502,13 @@
       else if (btn.dataset.musicAction === "stop") stopServerMusic(id);
       else if (btn.dataset.musicAction === "delete") deleteMusic(id);
     });
+    $("#finish-sound-form").addEventListener("submit", uploadFinishSound);
+    $("#finish-sounds-list").addEventListener("click", (event) => {
+      const btn = event.target.closest("button[data-finish-sound-action]");
+      if (!btn) return;
+      const id = Number(btn.closest(".music-item").dataset.id);
+      if (btn.dataset.finishSoundAction === "delete") deleteFinishSound(id);
+    });
 
     $("#refresh-history").addEventListener("click", refresh);
     $("#settings-form").addEventListener("submit", saveSettings);
@@ -2042,6 +2517,12 @@
     $("#audio-warning").addEventListener("click", () => setView("settings"));
     $("#refresh-devices").addEventListener("click", refreshDevices);
     $("#finish-beep-save").addEventListener("click", saveFinishBeep);
+    $("#finish-beep-test").addEventListener("click", testFinishBeep);
+    $("#theme-form").addEventListener("submit", saveTheme);
+    $("#setting-theme").addEventListener("change", () => {
+      const form = $("#theme-form");
+      if (form) form.requestSubmit();
+    });
     $("#backup-download").addEventListener("click", downloadBackup);
     $("#backup-restore").addEventListener("click", restoreBackup);
     $("#setting-audio-backend").addEventListener("change", async () => {
@@ -2090,7 +2571,6 @@
     });
     $$('input[name="mode"]').forEach((input) => input.addEventListener("change", updateChallengeOptions));
     $("#alarm-completion").addEventListener("change", updateChallengeOptions);
-    $("#alarm-challenge-type").addEventListener("change", updateChallengeOptions);
     $("#alarm-users").addEventListener("change", (event) => {
       const checked = selectedParticipantIds();
       const max = S.data?.limits?.max_alarm_users || 6;

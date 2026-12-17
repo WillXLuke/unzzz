@@ -32,6 +32,9 @@ for ARCH in "${ARCHES[@]}"; do
   install -m 0644 "$ROOT/README.md" "$STAGE/usr/share/doc/unzzz/README.md"
   install -m 0644 "$ROOT/LICENSE" "$STAGE/usr/share/doc/unzzz/copyright"
   cp -a "$ROOT/docs/." "$STAGE/usr/share/doc/unzzz/docs/"
+  if [ -d "$ROOT/examples" ]; then
+    cp -a "$ROOT/examples/." "$STAGE/usr/share/doc/unzzz/examples/"
+  fi
   { echo "unzzz ($VERSION) unstable; urgency=medium"; echo; echo "  * Release $VERSION."; echo; echo " -- unzzz maintainers <unzzz@localhost>  $(date -R)"; } \
     > "$STAGE/usr/share/doc/unzzz/changelog"
 

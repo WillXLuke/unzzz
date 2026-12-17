@@ -47,6 +47,43 @@ class AudioTests(unittest.TestCase):
         self.assertTrue((self.tmp / "beep_finish.wav").exists())
         audio.stop_finish()
 
+    def test_finish_beep_interrupts_ring_without_overlap(self) -> None:
+        log = self.tmp / "events.log"
+        script = self.tmp / "queue-player.sh"
+        script.write_text(
+            "#!/bin/sh\n"
+            "for arg in \"$@\"; do\n"
+            "  case \"$arg\" in\n"
+            f"    *beep_finish.wav) echo finish >> \"{log}\"; exit 0 ;;\n"
+            "  esac\n"
+            "done\n"
+            f"echo ring >> \"{log}\"\n"
+            "sleep 10\n"
+        )
+        script.chmod(0o755)
+        audio = Audio(self.tmp, command=str(script), gap_seconds=0.4)
+        stop = threading.Event()
+        thread = threading.Thread(target=audio.ring_loop, args=(stop,), daemon=True)
+        thread.start()
+        deadline = time.time() + 4
+        while time.time() < deadline:
+            if log.exists() and "ring" in log.read_text():
+                break
+            time.sleep(0.03)
+        self.assertTrue(log.exists() and "ring" in log.read_text())
+        audio.play_finish()
+        deadline = time.time() + 4
+        while time.time() < deadline:
+            if log.exists() and "finish" in log.read_text():
+                break
+            time.sleep(0.03)
+        self.assertIn("finish", log.read_text())
+        lines = log.read_text().splitlines()
+        self.assertLess(lines.index("finish"), lines.index("ring", 1) if "ring" in lines[1:] else len(lines))
+        stop.set()
+        thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
+
     def test_silent_mode(self) -> None:
         audio = Audio(self.tmp, command="none")
         self.assertFalse(audio.describe()["available"])

@@ -21,9 +21,17 @@ class BackupError(ValueError):
     pass
 
 
-def create_backup(store, music_dir: Path, version: str) -> bytes:
-    """Return a ZIP containing the database, music and manifest."""
+def create_backup(
+    store, music_dir: Path, version: str,
+    finish_sounds_dir: Path | None = None,
+) -> bytes:
+    """Return a ZIP containing the database, music, finish sounds and manifest."""
     music_dir = Path(music_dir)
+    finish_sounds_dir = (
+        Path(finish_sounds_dir)
+        if finish_sounds_dir is not None
+        else music_dir.parent / "finish_sounds"
+    )
     tmp_db = music_dir.parent / f".backup-{os.getpid()}-{int(time.time())}.sqlite3"
     try:
         target = sqlite3.connect(str(tmp_db))
@@ -38,6 +46,10 @@ def create_backup(store, music_dir: Path, version: str) -> bytes:
                 for path in sorted(music_dir.iterdir()):
                     if path.is_file():
                         zf.write(path, f"music/{path.name}")
+            if finish_sounds_dir.is_dir():
+                for path in sorted(finish_sounds_dir.iterdir()):
+                    if path.is_file():
+                        zf.write(path, f"finish_sounds/{path.name}")
             zf.writestr(
                 MANIFEST,
                 json.dumps(
@@ -61,7 +73,9 @@ def _safe_zip_names(zf: zipfile.ZipFile) -> list[str]:
         clean = Path(name)
         if clean.is_absolute() or ".." in clean.parts:
             raise BackupError("Backup contains an unsafe path")
-        if name not in (BACKUP_DB, MANIFEST) and not name.startswith("music/"):
+        if name not in (BACKUP_DB, MANIFEST) and not (
+            name.startswith("music/") or name.startswith("finish_sounds/")
+        ):
             raise BackupError(f"Unexpected backup entry: {name}")
         try:
             total += zf.getinfo(name).file_size
@@ -110,9 +124,12 @@ def stage_restore(data_dir: Path, upload: Path) -> dict:
                 for name in names:
                     if name == MANIFEST or name.endswith("/"):
                         continue
-                    destination = temp / (
-                        BACKUP_DB if name == BACKUP_DB else Path("music") / Path(name).name
-                    )
+                    if name == BACKUP_DB:
+                        destination = temp / BACKUP_DB
+                    elif name.startswith("finish_sounds/"):
+                        destination = temp / "finish_sounds" / Path(name).name
+                    else:
+                        destination = temp / "music" / Path(name).name
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     with zf.open(name) as src, destination.open("wb") as dst:
                         shutil.copyfileobj(src, dst)
@@ -121,10 +138,12 @@ def stage_restore(data_dir: Path, upload: Path) -> dict:
         db_path = temp / BACKUP_DB
         _validate_db(db_path)
         (temp / "music").mkdir(parents=True, exist_ok=True)
+        (temp / "finish_sounds").mkdir(parents=True, exist_ok=True)
         shutil.rmtree(pending, ignore_errors=True)
         temp.rename(pending)
         return {
             "music_files": len(list((pending / "music").iterdir())),
+            "finish_sound_files": len(list((pending / "finish_sounds").iterdir())),
             "staged": str(pending),
         }
     except Exception:
@@ -159,5 +178,15 @@ def apply_pending_restore(data_dir: Path) -> bool:
             except OSError:
                 shutil.rmtree(music_dir, ignore_errors=True)
         shutil.copytree(pending_music, music_dir)
+    pending_sounds = pending / "finish_sounds"
+    sounds_dir = data_dir / "finish_sounds"
+    if pending_sounds.is_dir():
+        old_sounds = data_dir / f"finish_sounds-before-restore-{int(time.time())}"
+        if sounds_dir.exists():
+            try:
+                sounds_dir.rename(old_sounds)
+            except OSError:
+                shutil.rmtree(sounds_dir, ignore_errors=True)
+        shutil.copytree(pending_sounds, sounds_dir)
     shutil.rmtree(pending, ignore_errors=True)
     return True

@@ -4,7 +4,16 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
-  const S = { data: null, offset: 0, timer: null, claiming: false };
+  const UI_THEMES = ["green", "red", "yellow", "blue", "violet"];
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = UI_THEMES.includes(theme) ? theme : "green";
+  }
+
+  const S = {
+    data: null, offset: 0, timer: null, claiming: false,
+    holdingStop: false, stopping: false,
+  };
 
   const esc = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (c) => ({
@@ -153,17 +162,18 @@
           <h2>${snoozed ? "Alarm snoozed" : "Alarm ringing"}</h2>
           <p>${snoozed
             ? `This alarm rings again at ${fmtHM(event.snooze_until)}.`
-            : "Stop it from this shortlink or snooze for a few more minutes."}</p>
-          <div class="row">
-            <button class="btn primary" type="button" data-public-action="stop">Stop alarm</button>
-            ${!snoozed && event.snooze_allowed ? '<button class="btn ghost" type="button" data-public-action="snooze">Snooze</button>' : ""}
-          </div>
+            : "Press and hold the button until it fills to stop the alarm."}</p>
+          ${snoozed ? "" : `<button class="btn primary hold-stop" type="button" data-public-action="stop">
+            <span class="hold-progress"></span>
+            <span class="hold-label">Hold to stop alarm</span>
+          </button>`}
         </div>`;
       setHeader(
         data.alarm.label,
         snoozed ? "Alarm snoozed." : "Alarm ringing.",
-        "Use this link to stop or snooze the alarm."
+        snoozed ? "The alarm will ring again soon." : "Hold the button to stop the alarm."
       );
+      if (!snoozed) bindHoldStop($(".hold-stop"));
       document.title = window.UNZZZ_I18N?.t("Wake up · unzzz") || "Wake up · unzzz";
       return;
     }
@@ -226,8 +236,71 @@
     }
   }
 
+  async function stopStandardAlarm(button) {
+    if (S.stopping) return;
+    S.stopping = true;
+    if (button) button.disabled = true;
+    try {
+      const res = await fetch(`/api/alarm/${encodeURIComponent(slug)}/stop`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json", Accept: "application/json",
+          "X-Unzzz-Csrf": "1",
+        },
+        body: "{}",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.ok) {
+        alert(body?.error || "Could not stop the alarm.");
+      }
+    } catch (_err) {
+      alert("Cannot reach the alarm server.");
+    } finally {
+      S.stopping = false;
+      S.holdingStop = false;
+      await refresh();
+    }
+  }
+
+  function bindHoldStop(button) {
+    if (!button) return;
+    const cancel = () => {
+      if (S.stopping) return;
+      if (button._holdTimer) clearTimeout(button._holdTimer);
+      button._holdTimer = null;
+      button.classList.remove("holding");
+      S.holdingStop = false;
+    };
+    const start = (event) => {
+      if (event) event.preventDefault();
+      if (S.stopping || button._holdTimer) return;
+      S.holdingStop = true;
+      button.classList.add("holding");
+      if (event && event.pointerId != null) {
+        try { button.setPointerCapture(event.pointerId); } catch (_err) { /* noop */ }
+      }
+      button._holdTimer = setTimeout(() => {
+        button._holdTimer = null;
+        stopStandardAlarm(button);
+      }, 2400);
+    };
+    button.addEventListener("pointerdown", start);
+    button.addEventListener("pointerup", cancel);
+    button.addEventListener("pointercancel", cancel);
+    button.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "mouse") cancel();
+    });
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
+    button.addEventListener("keydown", (event) => {
+      if (event.key === " " || event.key === "Enter") start(event);
+    });
+    button.addEventListener("keyup", (event) => {
+      if (event.key === " " || event.key === "Enter") cancel();
+    });
+  }
+
   async function refresh() {
-    if (S.claiming) return;
+    if (S.claiming || S.holdingStop) return;
     let res;
     try {
       res = await fetch(`/api/alarm/${encodeURIComponent(slug)}`, { cache: "no-store" });
@@ -242,6 +315,7 @@
       return;
     }
     S.data = body;
+    applyTheme(body.ui_theme);
     S.offset = body.server_time - Date.now() / 1000;
     render();
     tick();
