@@ -262,8 +262,8 @@ class PerformanceAndVersionTests(unittest.TestCase):
         ):
             self.assertIn(marker, js)
         from unzzz import __version__
-        self.assertEqual(__version__, "2.6.1")
-        self.assertIn('id="auth-version">2.6.1', html)
+        self.assertEqual(__version__, "2.6.2")
+        self.assertIn('id="auth-version">2.6.2', html)
 
 
 class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
@@ -276,9 +276,20 @@ class ChoiceReviewAndSettingsLayoutTests(unittest.TestCase):
         self.assertNotIn('["random_choice",', app)
         for marker in (
             "correct-answer", "wrong-answer", "revealUntil",
-            "Next question in 2 seconds", "setTimeout",
+            "Next question in 3 seconds", "setTimeout",
         ):
             self.assertIn(marker, js)
         self.assertIn("columns: 2", css)
         self.assertIn("break-inside: avoid", css)
         self.assertIn(".choice-option.correct-answer", css)
+        self.assertIn("grid-template-rows: repeat(4, minmax(0, 1fr))", css)
+        self.assertIn("Next question in 3 seconds", js)
+        i18n = (ASSETS / "i18n.js").read_text()
+        for key in (
+            "Import multiple choice as a question set",
+            "Imported CSV collections are managed here",
+            "Choose a colour theme for the panel",
+            "Rename",
+            "{n} questions · {type}",
+        ):
+            self.assertIn(key, i18n, key)

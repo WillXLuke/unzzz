@@ -2244,7 +2244,7 @@
         && (type === "choice" || type === "random_choice")
         && typeof body.correct_answer === "string"
       ) {
-        S.revealUntil = Date.now() + 2000;
+        S.revealUntil = Date.now() + 3000;
         const nextOffset = nextData.server_time - Date.now() / 1000;
         $$(".choice-option").forEach((el) => {
           el.disabled = true;
@@ -2260,7 +2260,7 @@
           setTimeout(() => q.classList.remove("shake"), 400);
         }
         if (feedback) {
-          feedback.textContent = `Not right — the correct answer is “${body.correct_answer}”. Next question in 2 seconds…`;
+          feedback.textContent = `Not right — the correct answer is “${body.correct_answer}”. Next question in 3 seconds…`;
           feedback.className = "feedback bad";
         }
         if (button) {
@@ -2273,7 +2273,7 @@
           S.revealUntil = 0;
           resetSelection();
           render();
-        }, 2000);
+        }, 3000);
         return;
       }
       S.data = nextData;

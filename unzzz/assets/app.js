@@ -193,7 +193,7 @@
     $("#screen-auth").hidden = false;
     $("#login-form").hidden = mode !== "login";
     $("#setup-form").hidden = mode !== "setup";
-    $("#auth-version").textContent = "2.6.1";
+    $("#auth-version").textContent = "2.6.2";
     $("#login-error").textContent = "";
     $("#setup-error").textContent = "";
     setTimeout(() => {
@@ -1095,6 +1095,13 @@
   }
 
   // ------------------------------------------------------------ questions
+  function setMetaText(item) {
+    const count = Number(item.question_count || 0);
+    const kind = I18N()?.translate(item.kind === "choice" ? "Choice" : "Text") || (item.kind || "choice");
+    return I18N()?.t("{n} questions · {type}", { n: count, type: kind })
+      || `${count} questions · ${item.kind || "choice"}`;
+  }
+
   function renderQuestions(data) {
     const questions = data.questions || [];
     const sets = data.question_sets || [];
@@ -1114,7 +1121,7 @@
         <li class="music-item question-set-item" data-set-id="${item.id}">
           <div class="track-info">
             <div class="track-name">${esc(item.name)}</div>
-            <div class="track-meta">${Number(item.question_count || 0)} questions · ${esc(item.kind || "choice")}</div>
+            <div class="track-meta">${esc(setMetaText(item))}</div>
           </div>
           <div class="music-actions">
             <button class="btn ghost tiny" type="button" data-set-action="rename">Rename</button>
